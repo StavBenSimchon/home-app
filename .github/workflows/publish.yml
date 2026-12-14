@@ -101,10 +101,20 @@ jobs:
           [[ "${{ needs.backend.result }}" == "success" ]] && echo "backend=$TAG" >> $GITHUB_OUTPUT || true
           [[ "${{ needs.frontend.result }}" == "success" ]] && echo "frontend=$TAG" >> $GITHUB_OUTPUT || true
 
+      - name: Mint home-infra token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          # CI_APP_ID works as a repo variable or secret
+          app-id: ${{ vars.CI_APP_ID || secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: StavBenSimchon
+          repositories: home-infra
+
       - name: Update home-infra
         uses: ./.github/actions/update-home-infra
         with:
           app-name: home-app
           backend-tag: ${{ steps.tags.outputs.backend }}
           frontend-tag: ${{ steps.tags.outputs.frontend }}
-          gh-pat: ${{ secrets.GH_PAT }}
+          token: ${{ steps.app-token.outputs.token }}

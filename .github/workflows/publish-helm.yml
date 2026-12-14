@@ -43,8 +43,18 @@ jobs:
         id: chart
         run: echo "version=$(yq '.version' helm/Chart.yaml)" >> $GITHUB_OUTPUT
 
+      - name: Mint home-infra token
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          # CI_APP_ID works as a repo variable or secret
+          app-id: ${{ vars.CI_APP_ID || secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: StavBenSimchon
+          repositories: home-infra
+
       - name: Update home-infra
         uses: ./.github/actions/update-home-infra
         with:
           chart-version: ${{ steps.chart.outputs.version }}
-          gh-pat: ${{ secrets.GH_PAT }}
+          token: ${{ steps.app-token.outputs.token }}

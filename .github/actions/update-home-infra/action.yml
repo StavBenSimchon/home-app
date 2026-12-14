@@ -18,9 +18,9 @@ inputs:
     required: false
     default: ""
     description: Frontend image short SHA (leave empty to skip)
-  gh-pat:
+  token:
     required: true
-    description: PAT with write access to home-infra
+    description: Token with write access to home-infra (GitHub App installation token or PAT)
 
 runs:
   using: "composite"
@@ -29,7 +29,7 @@ runs:
       uses: actions/checkout@v4
       with:
         repository: StavBenSimchon/home-infra
-        token: ${{ inputs.gh-pat }}
+        token: ${{ inputs.token }}
         path: home-infra
 
     - name: Update chart version
