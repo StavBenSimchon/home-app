@@ -23,6 +23,10 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://homeapp:homeapp_dev@db:5432/homeapp}
       AI_MODEL: ${AI_MODEL}
       AI_BASE_URL: ${AI_BASE_URL}
+      SCRIBD_OUTPUT_DIR: /downloads
+      SCRIBD_JOB_TIMEOUT_MINUTES: ${SCRIBD_JOB_TIMEOUT_MINUTES:-30}
+    volumes:
+      - downloads:/downloads
     ports:
       - "8000:8000"
     depends_on:
@@ -42,3 +46,4 @@ services:
 
 volumes:
   pgdata:
+  downloads:

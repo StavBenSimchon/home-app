@@ -8,6 +8,12 @@ const apps = [
     path: "/fitness",
   },
   {
+    title: "Scribd Downloader",
+    description: "Download Scribd documents as PDF, TXT or DOCX",
+    icon: "📄",
+    path: "/scribd",
+  },
+  {
     title: "Settle Up",
     description: "Split expenses, bills, and bank charges",
     icon: "💰",

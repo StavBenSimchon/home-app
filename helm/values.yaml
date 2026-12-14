@@ -41,6 +41,8 @@ backend:
     AI_API_KEY: ""
     AI_MODEL: "deepseek-v4-flash-free"
     AI_BASE_URL: "https://openrouter.ai/api/v1"
+    # -- Kill a stuck Scribd download after this many minutes
+    SCRIBD_JOB_TIMEOUT_MINUTES: "30"
   resources: {}
   #  limits:
   #    cpu: 500m
@@ -48,6 +50,16 @@ backend:
   #  requests:
   #    cpu: 250m
   #    memory: 256Mi
+
+  # -- Downloads volume for the Scribd downloader tab (Chrome runs in the
+  # backend container; downloaded files land in persistence.mountPath).
+  # Keep replicaCount at 1: the job queue lives in memory, one Chrome at a time.
+  persistence:
+    enabled: false
+    mountPath: /downloads
+    size: 5Gi
+    storageClass: ""
+    existingClaim: ""
 
 # -- Frontend configuration
 frontend:

@@ -259,6 +259,26 @@ export interface WeeklyReview {
   recommendation: string;
 }
 
+// ---------- Scribd downloader ----------
+
+export interface ScribdJob {
+  id: string;
+  url: string;
+  format: "pdf" | "txt" | "docx" | "all";
+  status: "waiting" | "working" | "done" | "error";
+  progress: number;
+  message: string;
+  files: string[];
+  error: string | null;
+  created: number;
+}
+
+export interface ScribdFile {
+  name: string;
+  size: number;
+  modified: number;
+}
+
 export interface GenerateInsightsResponse {
   type: "none" | "created";
   message?: string;
@@ -378,4 +398,15 @@ export const api = {
     request<WeeklyReview>(`/goals/${goalId}/insights/weekly`),
   getProgress: (goalId: string) =>
     request<ProgressData>(`/goals/${goalId}/progress/`),
+
+  // Scribd downloader
+  createScribdJob: (url: string, format: ScribdJob["format"]) =>
+    request<ScribdJob>("/scribd/jobs", { method: "POST", body: JSON.stringify({ url, format }) }),
+  listScribdJobs: () => request<ScribdJob[]>("/scribd/jobs"),
+  cancelScribdJob: (id: string) =>
+    request<{ ok: boolean; deleted_files: string[] }>(`/scribd/jobs/${id}`, { method: "DELETE" }),
+  listScribdFiles: () => request<ScribdFile[]>("/scribd/files"),
+  scribdFileUrl: (name: string) => `${BASE}/scribd/files/${encodeURIComponent(name)}`,
+  deleteScribdFile: (name: string) =>
+    request<{ ok: boolean }>(`/scribd/files/${encodeURIComponent(name)}`, { method: "DELETE" }),
 };
