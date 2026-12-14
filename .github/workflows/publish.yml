@@ -40,29 +40,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract short SHA
+        id: sha
+        run: echo "short=${GITHUB_SHA:0:7}" >> $GITHUB_OUTPUT
 
-      - uses: docker/metadata-action@v5
-        id: meta
+      - name: Build and push backend
+        uses: StavBenSimchon/github-actions/.github/actions/build-push-docker@main
         with:
-          images: ghcr.io/${{ github.repository }}/backend
-          tags: |
-            type=ref,event=branch
-            type=ref,event=tag
-            type=sha,prefix=,suffix=,format=short
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-
-      - uses: docker/build-push-action@v6
-        with:
+          token: ${{ github.token }}
+          image-name: home-app/backend
+          dockerfile: backend/Dockerfile
           context: backend
           target: prod
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          # bare short SHA stays as a tag for home-infra values compatibility
+          extra-tags: ${{ steps.sha.outputs.short }}
 
   frontend:
     needs: changes
@@ -77,29 +68,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract short SHA
+        id: sha
+        run: echo "short=${GITHUB_SHA:0:7}" >> $GITHUB_OUTPUT
 
-      - uses: docker/metadata-action@v5
-        id: meta
+      - name: Build and push frontend
+        uses: StavBenSimchon/github-actions/.github/actions/build-push-docker@main
         with:
-          images: ghcr.io/${{ github.repository }}/frontend
-          tags: |
-            type=ref,event=branch
-            type=ref,event=tag
-            type=sha,prefix=,suffix=,format=short
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-
-      - uses: docker/build-push-action@v6
-        with:
+          token: ${{ github.token }}
+          image-name: home-app/frontend
+          dockerfile: frontend/Dockerfile
           context: frontend
           target: prod
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          # bare short SHA stays as a tag for home-infra values compatibility
+          extra-tags: ${{ steps.sha.outputs.short }}
 
   update:
     needs: [changes, backend, frontend]
