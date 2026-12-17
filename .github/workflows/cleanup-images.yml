@@ -13,6 +13,10 @@ on:
         description: "Number of non-release versions to keep"
         required: false
         default: "3"
+      dry-run:
+        description: "List what would be deleted without deleting (1) or really delete (0)"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -32,3 +36,4 @@ jobs:
           cleanup-token: ${{ secrets.GHCR_CLEANUP_TOKEN }}
           packages: ${{ github.event.inputs.packages || 'home-app/backend,home-app/frontend,home-app/charts/home-app' }}
           keep: ${{ github.event.inputs.keep || '3' }}
+          dry-run: ${{ github.event.inputs.dry-run || '0' }}
