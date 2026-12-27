@@ -197,6 +197,9 @@ export interface ProgressionTarget {
 
 export interface InsightWindow {
   days: number;
+  start_date?: string;
+  end_date?: string;
+  conclusion?: string;
   workouts_logged: number;
   sets_logged: number;
   total_volume_kg: number;

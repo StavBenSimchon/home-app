@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { type Goal, type PlanEntry } from "../../api";
 import { getCurrentWeek, DAYS } from "./shared";
-import InsightsPanel from "./InsightsPanel";
 import WorkoutLogger from "./WorkoutLogger";
 
 interface Props {
@@ -51,8 +50,6 @@ export default function Calendar({ goal, entries, onToggle, refresh }: Props) {
           <div style={{ fontSize: "0.88rem", fontWeight: 500, padding: "0.35rem 0.5rem", background: "rgba(255,255,255,0.15)", borderRadius: 8, marginTop: "0.4rem" }}>All done today 🎉</div>
         )}
       </div>
-
-      <InsightsPanel goal={goal} onPlanUpdated={refresh} />
 
       {/* Weeks */}
       {weeks.map(weekNum => {

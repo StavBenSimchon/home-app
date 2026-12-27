@@ -4,11 +4,13 @@ import AICoach from "./AICoach";
 import Calendar from "./Calendar";
 import Workout from "./Workout";
 import Progress from "./Progress";
+import InsightsPanel from "./InsightsPanel";
 
 const TABS = [
   { id: "calendar", label: "Calendar", icon: "📅" },
   { id: "workout", label: "Workout", icon: "🏋️" },
   { id: "progress", label: "Progress", icon: "📈" },
+  { id: "insights", label: "Insights", icon: "💡" },
   { id: "coach", label: "AI Coach", icon: "🧠" },
 ] as const;
 
@@ -94,6 +96,7 @@ export default function Fitness() {
         {tab === "calendar" && <Calendar {...sharedProps} />}
         {tab === "workout" && <Workout goal={goal} />}
         {tab === "progress" && <Progress goal={goal} />}
+        {tab === "insights" && goal && <InsightsPanel goal={goal} onPlanUpdated={refresh} />}
         {tab === "coach" && <AICoach goal={goal} onPlanUpdated={refresh} />}
       </div>
       <TabBar current={tab} onChange={setTab} />

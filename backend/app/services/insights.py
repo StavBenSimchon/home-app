@@ -259,6 +259,57 @@ def _avg(values: list[float]) -> float | None:
     return round(sum(values) / len(values), 2) if values else None
 
 
+def _window_conclusion(window: dict) -> str:
+    """Summarize calendar, workout, and progress evidence for one time window."""
+    planned = window["planned_activities"]
+    if planned:
+        calendar = (
+            f"Calendar: {window['completed_activities']}/{planned} activities completed "
+            f"({window['adherence_pct']:.0f}% adherence)"
+        )
+    else:
+        calendar = "Calendar: no activities scheduled in this window"
+
+    if window["workouts_logged"]:
+        workouts = (
+            f"Workouts: {window['workouts_logged']} logged, {window['sets_logged']} sets, "
+            f"{window['total_volume_kg']:.0f} kg volume"
+        )
+        if window["avg_rir"] is not None:
+            workouts += f", average RIR {window['avg_rir']}"
+        if window["failure_sets"]:
+            workouts += f", {window['failure_sets']} sets to failure"
+    else:
+        workouts = "Workouts: no sessions logged"
+
+    body = window["body_change"]
+    changes = [
+        f"{label} {body[key]:+.1f} {unit}"
+        for key, label, unit in (
+            ("weight_kg", "weight", "kg"),
+            ("fat_kg", "fat mass", "kg"),
+            ("muscle_kg", "muscle mass", "kg"),
+        )
+        if body.get(key) is not None
+    ]
+    if changes:
+        progress = "Progress: " + ", ".join(changes)
+    elif window["measurements"] == 1:
+        progress = "Progress: one measurement, not enough for a body trend"
+    else:
+        progress = "Progress: no body measurements"
+
+    exercise_changes = [
+        f"{ex['exercise']} {ex['first_top_weight']:g}→{ex['last_top_weight']:g} kg"
+        for ex in window.get("exercises", [])
+        if ex.get("weight_change_kg") is not None
+    ]
+    if exercise_changes:
+        progress += "; " + ", ".join(exercise_changes[:2])
+
+    return f"{calendar}. {workouts}. {progress}."
+
+
 async def build_analysis_data(session: AsyncSession, goal_id: uuid.UUID) -> dict:
     """Assemble everything the coach needs to judge progress (no AI call here)."""
     goal = await session.get(Goal, goal_id)
@@ -283,14 +334,14 @@ async def build_analysis_data(session: AsyncSession, goal_id: uuid.UUID) -> dict
     weights_result = await session.execute(
         select(WeightEntry).order_by(WeightEntry.measured_at)
     )
-    weights = list(weights_result.scalars().all())
+    weights = [w for w in weights_result.scalars().all() if w.measured_at <= today]
 
     def window(days: int) -> dict:
-        cutoff = today - timedelta(days=days)
-        win_sessions = [ws for ws in sessions if ws.performed_at >= cutoff]
+        cutoff = today - timedelta(days=days - 1)
+        win_sessions = [ws for ws in sessions if cutoff <= ws.performed_at <= today]
         win_logs = [
             log for ws in win_sessions for log in ws.exercise_logs
-            if log.completed_at is not None and log.performed_at >= cutoff
+            if log.completed_at is not None and cutoff <= log.performed_at <= today
         ]
         all_sets = [sl for log in win_logs for sl in log.set_logs]
 
@@ -302,21 +353,31 @@ async def build_analysis_data(session: AsyncSession, goal_id: uuid.UUID) -> dict
                 bucket = per_ex.setdefault(name, {
                     "exercise": name, "sessions": 0, "sets": 0, "volume_kg": 0.0,
                     "top_weight": None, "rirs": [], "failure_sets": 0, "dates": [],
+                    "daily_top_weights": {},
                 })
                 bucket["sets"] += 1
                 bucket["volume_kg"] += (sl.weight or 0) * (sl.reps or 0)
+                performed_date = str(exercise_log.performed_at)
                 if sl.weight is not None:
                     bucket["top_weight"] = max(bucket["top_weight"] or 0, sl.weight)
+                    daily = bucket["daily_top_weights"]
+                    daily[performed_date] = max(daily.get(performed_date, 0), sl.weight)
                 if sl.rir is not None:
                     bucket["rirs"].append(sl.rir)
                     if sl.rir == 0:
                         bucket["failure_sets"] += 1
-                if str(exercise_log.performed_at) not in bucket["dates"]:
-                    bucket["dates"].append(str(exercise_log.performed_at))
+                if performed_date not in bucket["dates"]:
+                    bucket["dates"].append(performed_date)
         for bucket in per_ex.values():
             bucket["sessions"] = len(bucket["dates"])
             bucket["volume_kg"] = round(bucket["volume_kg"], 1)
             bucket["avg_rir"] = _avg([float(r) for r in bucket.pop("rirs")])
+            daily = bucket.pop("daily_top_weights")
+            ordered_weights = [daily[d] for d in sorted(daily)]
+            if ordered_weights:
+                bucket["first_top_weight"] = ordered_weights[0]
+                bucket["last_top_weight"] = ordered_weights[-1]
+                bucket["weight_change_kg"] = round(ordered_weights[-1] - ordered_weights[0], 2)
 
         # adherence: scheduled entries whose date falls inside the window
         planned = completed = 0
@@ -328,7 +389,7 @@ async def build_analysis_data(session: AsyncSession, goal_id: uuid.UUID) -> dict
             if e.completed:
                 completed += 1
 
-        win_weights = [w for w in weights if w.measured_at >= cutoff]
+        win_weights = [w for w in weights if cutoff <= w.measured_at <= today]
         body_change = {}
         if len(win_weights) >= 2:
             first, last = win_weights[0], win_weights[-1]
@@ -342,9 +403,14 @@ async def build_analysis_data(session: AsyncSession, goal_id: uuid.UUID) -> dict
                 body_change["muscle_kg"] = round(
                     last.weight_kg * last.muscle_percentage / 100 - first.weight_kg * first.muscle_percentage / 100, 2)
 
-        return {
+        result = {
             "days": days,
-            "workouts_logged": len({log.session_id for log in win_logs}),
+            "start_date": str(cutoff),
+            "end_date": str(today),
+            "workouts_logged": len(
+                {log.session_id for log in win_logs}
+                | {ws.id for ws in win_sessions if ws.status == "completed"}
+            ),
             "sets_logged": len(all_sets),
             "total_volume_kg": _volume(all_sets),
             "failure_sets": sum(1 for s in all_sets if s.rir == 0),
@@ -356,6 +422,8 @@ async def build_analysis_data(session: AsyncSession, goal_id: uuid.UUID) -> dict
             "body_change": body_change,
             "exercises": sorted(per_ex.values(), key=lambda b: b["exercise"]),
         }
+        result["conclusion"] = _window_conclusion(result)
+        return result
 
     latest = weights[-1] if weights else None
     per_exercise_history: list[dict] = []
@@ -484,7 +552,10 @@ def fallback_analysis(data: dict) -> dict:
     return {
         "severity": severity,
         "headline": headline,
-        "assessment": " ".join(observations[:3]) or "Not enough data yet to assess progress.",
+        "assessment": (
+            f"7 days: {_window_conclusion(w7)} "
+            f"14 days: {_window_conclusion(w14)}"
+        ),
         "observations": observations,
         "recommendations": recommendations,
         "exercise_notes": [],

@@ -75,20 +75,23 @@ export default function InsightsPanel({ goal, onPlanUpdated }: { goal: Goal; onP
 
   return (
     <div style={{ marginBottom: "1rem" }}>
-      <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", marginBottom: insight || error ? "0.6rem" : 0 }}>
-        <button onClick={() => run(false)} disabled={loading}
-          style={{ ...s.btnSecondary, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "0.35rem", opacity: loading ? 0.6 : 1 }}>
-          {loading ? <>{SPINNER} Analysing…</> : "🧠 Insights"}
-        </button>
-        {insight && !loading && (
-          <button onClick={() => run(true)} style={{ ...s.btnSmall }} title="Run a fresh analysis">↻ Refresh</button>
-        )}
-        {insight?.created_at && !loading && (
-          <span style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
-            {new Date(insight.created_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-            {payload?.source === "rules" ? " · offline analysis" : ""}
-          </span>
-        )}
+      <div style={{ ...s.card, marginBottom: insight || error ? "0.6rem" : 0 }}>
+        <div style={{ fontSize: "0.95rem", fontWeight: 700, marginBottom: "0.3rem" }}>Training insights</div>
+        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", lineHeight: 1.5, marginBottom: "0.7rem" }}>
+          Review your Calendar, logged Workouts, and Progress data to conclude what changed over the last 7 and 14 days.
+        </p>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+          <button onClick={() => run(true)} disabled={loading}
+            style={{ ...s.btnPrimary, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: "0.35rem", opacity: loading ? 0.6 : 1 }}>
+            {loading ? <>{SPINNER} Analyzing…</> : insight ? "↻ Reanalyze 7 & 14 days" : "🧠 Analyze 7 & 14 days"}
+          </button>
+          {insight?.created_at && !loading && (
+            <span style={{ fontSize: "0.7rem", color: "var(--text-muted)" }}>
+              {new Date(insight.created_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+              {payload?.source === "rules" ? " · offline analysis" : ""}
+            </span>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -113,7 +116,7 @@ export default function InsightsPanel({ goal, onPlanUpdated }: { goal: Goal; onP
           <p style={{ fontSize: "0.84rem", lineHeight: 1.6, marginBottom: "0.6rem" }}>{payload.assessment}</p>
 
           {(m7 || m14) && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem", marginBottom: "0.7rem" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.5rem", marginBottom: "0.7rem" }}>
               {m7 && <WindowBox label="Last 7 days" w={m7} />}
               {m14 && <WindowBox label="Last 14 days" w={m14} />}
             </div>
@@ -193,20 +196,23 @@ export default function InsightsPanel({ goal, onPlanUpdated }: { goal: Goal; onP
 function WindowBox({ label, w }: { label: string; w: InsightWindow }) {
   const body = w.body_change ?? {};
   return (
-    <div style={{ background: "var(--bg)", borderRadius: 8, padding: "0.5rem 0.6rem" }}>
-      <div style={{ fontSize: "0.65rem", color: "var(--text-muted)", textTransform: "uppercase", marginBottom: "0.25rem" }}>{label}</div>
+    <div style={{ background: "var(--bg)", borderRadius: 8, padding: "0.65rem 0.7rem" }}>
+      <div style={{ fontSize: "0.65rem", color: "var(--text-muted)", textTransform: "uppercase", marginBottom: "0.35rem" }}>{label}</div>
       <div style={{ fontSize: "0.74rem", lineHeight: 1.6 }}>
-        <div>{w.workouts_logged} workouts · {w.sets_logged} sets</div>
-        <div>{w.total_volume_kg.toLocaleString()} kg volume</div>
-        {w.adherence_pct != null && <div>{w.adherence_pct.toFixed(0)}% adherence</div>}
-        {w.avg_rir != null && <div>avg RIR {w.avg_rir}{w.failure_sets ? ` · ${w.failure_sets} to failure` : ""}</div>}
-        {body.weight_kg != null && (
-          <div>
-            weight {body.weight_kg > 0 ? "+" : ""}{body.weight_kg} kg
-            {body.fat_kg != null ? ` · fat ${body.fat_kg > 0 ? "+" : ""}${body.fat_kg} kg` : ""}
-          </div>
-        )}
+        <div><strong>Calendar:</strong> {w.completed_activities}/{w.planned_activities} completed
+          {w.adherence_pct != null ? ` · ${w.adherence_pct.toFixed(0)}% adherence` : ""}</div>
+        <div><strong>Workouts:</strong> {w.workouts_logged} logged · {w.sets_logged} sets · {w.total_volume_kg.toLocaleString()} kg</div>
+        {w.avg_rir != null && <div>Avg RIR {w.avg_rir}{w.failure_sets ? ` · ${w.failure_sets} to failure` : ""}</div>}
+        <div><strong>Progress:</strong> {w.measurements} measurement{w.measurements === 1 ? "" : "s"}
+          {body.weight_kg != null ? ` · weight ${body.weight_kg > 0 ? "+" : ""}${body.weight_kg} kg` : ""}
+          {body.fat_kg != null ? ` · fat ${body.fat_kg > 0 ? "+" : ""}${body.fat_kg} kg` : ""}
+        </div>
       </div>
+      {w.conclusion && (
+        <div style={{ borderTop: "1px solid var(--border)", marginTop: "0.45rem", paddingTop: "0.45rem", fontSize: "0.75rem", lineHeight: 1.55 }}>
+          {w.conclusion}
+        </div>
+      )}
     </div>
   );
 }

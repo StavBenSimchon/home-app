@@ -500,6 +500,76 @@ async def test_analysis_data_crosses_windows(client: AsyncClient, session):
 
 
 @pytest.mark.asyncio
+async def test_analysis_reviews_calendar_workouts_and_progress_for_exact_windows(client: AsyncClient, session):
+    from datetime import date, timedelta
+
+    today = date.today()
+    goal_id = (await client.post("/goals/", json={
+        "title": "Window review", "start_date": str(today - timedelta(days=10)),
+    })).json()["id"]
+
+    async def add_entry(week: int, day: int, activity: str) -> dict:
+        response = await client.post(f"/goals/{goal_id}/plans/", json={
+            "goal_id": goal_id, "week_number": week, "day_of_week": day, "activity": activity,
+        })
+        return response.json()
+
+    async def log_workout(entry: dict, performed_at: date, weight: float) -> None:
+        exercise = (await client.post(
+            f"/goals/{goal_id}/plans/{entry['id']}/exercises/",
+            json={"plan_entry_id": entry["id"], "name": "Bench Press", "sets": 1, "reps": 10},
+        )).json()
+        workout = (await client.post(
+            f"/goals/{goal_id}/sessions/entries/{entry['id']}",
+            json={"performed_at": str(performed_at)},
+        )).json()
+        response = await client.post(
+            f"/goals/{goal_id}/sessions/{workout['id']}/exercises/{exercise['id']}/finish",
+            json={"sets": [{"exercise_id": exercise["id"], "set_number": 1, "weight": weight, "reps": 10, "rir": 2}]},
+        )
+        assert response.status_code == 200
+
+    # The old entry is 10 days ago; the recent entry is today.
+    old_entry = await add_entry(1, 6, "Old workout")
+    recent_entry = await add_entry(2, 2, "Recent workout")
+    await client.patch(
+        f"/goals/{goal_id}/plans/{recent_entry['id']}", json={"completed": True}
+    )
+    await log_workout(old_entry, today - timedelta(days=8), 80)
+    await log_workout(recent_entry, today, 82)
+    await client.post("/weight/", json={"weight_kg": 80, "measured_at": str(today - timedelta(days=8))})
+    await client.post("/weight/", json={"weight_kg": 79, "measured_at": str(today)})
+
+    from app.services.insights import build_analysis_data
+    import uuid as _uuid
+
+    data = await build_analysis_data(session, _uuid.UUID(goal_id))
+    w7 = data["windows"]["last_7_days"]
+    w14 = data["windows"]["last_14_days"]
+
+    assert w7["start_date"] == str(today - timedelta(days=6))
+    assert w7["end_date"] == str(today)
+    assert w7["workouts_logged"] == 1
+    assert (w7["planned_activities"], w7["completed_activities"]) == (1, 1)
+    assert w7["adherence_pct"] == 100
+    assert w7["measurements"] == 1
+    assert w7["body_change"] == {}
+
+    assert w14["start_date"] == str(today - timedelta(days=13))
+    assert w14["workouts_logged"] == 2
+    assert (w14["planned_activities"], w14["completed_activities"]) == (2, 1)
+    assert w14["adherence_pct"] == 50
+    assert w14["body_change"]["weight_kg"] == -1
+    assert w14["exercises"][0]["weight_change_kg"] == 2
+
+    for window in (w7, w14):
+        assert "Calendar:" in window["conclusion"]
+        assert "Workouts:" in window["conclusion"]
+        assert "Progress:" in window["conclusion"]
+    assert "Bench Press 80→82 kg" in w14["conclusion"]
+
+
+@pytest.mark.asyncio
 async def test_analyze_endpoint_returns_payload_and_dedupes(client: AsyncClient):
     """Without an AI key the endpoint must still return a usable rule-based analysis."""
     goal_id, _, ex_id, session_id = await _mk_goal_with_session(client)
