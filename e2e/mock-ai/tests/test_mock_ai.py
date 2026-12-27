@@ -86,6 +86,14 @@ class MockAIHTTPTests(unittest.TestCase):
         self.assertEqual(payload, ANALYSIS)
         self.assertTrue(payload["assessment"])
 
+    def test_large_prompt_is_accepted(self):
+        content = self.completion(
+            "Given a user's goal, generate up to 8 short clarifying questions "
+            + ("x" * 1_100_000),
+            "Goal",
+        )
+        self.assertGreaterEqual(len(json.loads(content)["questions"]), 1)
+
     def test_health_and_unknown_prompt(self):
         with urllib.request.urlopen(self.base_url + "/healthz", timeout=5) as response:
             self.assertEqual(json.load(response), {"status": "ok"})

@@ -11,7 +11,8 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-MAX_REQUEST_BYTES = 1_000_000
+# Real onboarding prompts can exceed 1 MB once JSON escaping is included.
+MAX_REQUEST_BYTES = 5_000_000
 
 QUESTIONS = {
     "questions": [
