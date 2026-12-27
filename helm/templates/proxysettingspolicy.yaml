@@ -1,4 +1,4 @@
-{{- if .Values.httproute.backendTimeout }}
+{{- if and .Values.httproute.enabled .Values.httproute.backendTimeout }}
 apiVersion: gateway.nginx.org/v1alpha1
 kind: ProxySettingsPolicy
 metadata:

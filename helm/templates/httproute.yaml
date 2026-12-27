@@ -1,3 +1,4 @@
+{{- if .Values.httproute.enabled }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -35,3 +36,4 @@ spec:
           name: {{ include "home-app.fullname" . }}-frontend
           port: {{ .Values.frontend.port }}
           weight: 1
+{{- end }}

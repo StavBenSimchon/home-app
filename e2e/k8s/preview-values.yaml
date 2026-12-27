@@ -1,0 +1,39 @@
+# Synthetic, disposable release-candidate values. Never reuse for production.
+image:
+  repository: stavbensimchon/home-app
+  tag: rc1
+  pullPolicy: IfNotPresent
+
+postgresql:
+  enabled: true
+  auth:
+    username: homeapp
+    password: e2e-only-postgres-password
+    database: homeapp
+  primary:
+    persistence:
+      enabled: false
+
+backend:
+  replicaCount: 1
+  api_secret_name: home-app-e2e-ai
+  env:
+    APP_NAME: "Home App E2E"
+    DEBUG: "true"
+    AI_MODEL: "e2e-model"
+    AI_BASE_URL: "http://e2e-ai-mock:8080"
+    SCRIBD_JOB_TIMEOUT_MINUTES: "1"
+  persistence:
+    enabled: false
+    mountPath: /downloads
+
+frontend:
+  replicaCount: 1
+
+httproute:
+  enabled: false
+  hostname: ""
+  backendTimeout: "180s"
+  parentRef:
+    namespace: ""
+    name: ""

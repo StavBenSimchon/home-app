@@ -1,0 +1,34 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: home-app-e2e-runner
+  labels:
+    app.kubernetes.io/name: home-app-e2e
+    app.kubernetes.io/component: e2e-runner
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: e2e-runner
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: runner
+          image: ghcr.io/stavbensimchon/home-app/e2e-runner:rc1
+          imagePullPolicy: IfNotPresent
+          command: ["npm", "run", "test:e2e"]
+          env:
+            - name: API_BASE_URL
+              value: http://home-app-e2e-backend:8000
+            - name: APP_BASE_URL
+              value: http://home-app-e2e-frontend:8080
+            - name: EXPECTED_AI_MODEL
+              value: e2e-model
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi

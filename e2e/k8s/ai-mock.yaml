@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: e2e-ai-mock
+  labels:
+    app.kubernetes.io/name: home-app-e2e
+    app.kubernetes.io/component: ai-mock
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: ai-mock
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: ai-mock
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: ai-mock
+          image: ghcr.io/stavbensimchon/home-app/e2e-ai-mock:rc1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 1
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: e2e-ai-mock
+  labels:
+    app.kubernetes.io/name: home-app-e2e
+    app.kubernetes.io/component: ai-mock
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: ai-mock
+  ports:
+    - port: 8080
+      targetPort: 8080
