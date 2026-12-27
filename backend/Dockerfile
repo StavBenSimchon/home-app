@@ -1,4 +1,4 @@
-FROM python:3.12-slim-bookworm AS base
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS base
 
 # --- apt: tools + Chrome runtime libs + fonts (Scribd downloader tab) ---
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -55,15 +55,19 @@ ENV CHROME_BIN=/opt/chrome-linux64/chrome \
 
 WORKDIR /app
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /uvx /bin/
 
-COPY pyproject.toml uv.lock* .
-RUN --mount=type=cache,target=/root/.cache/uv uv sync 
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked
 
 COPY . .
 
+FROM base AS test
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --extra dev
+CMD ["uv", "run", "--no-sync", "pytest", "-m", "not e2e", "-q"]
+
 FROM base AS dev
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 FROM base AS prod
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
