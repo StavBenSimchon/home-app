@@ -24,8 +24,11 @@ assert_private_preview() {
   "$TEST_DIR/assert-private-preview.sh" "$1"
 }
 
-# Focused fixtures prove that every public/persistent preview form is rejected.
-assert_private_preview "$TEST_DIR/fixtures/private-valid.yaml"
+# Parsed-YAML fixtures cover field ordering, flow style, anchors, safe/unsafe
+# tags, duplicate keys, forbidden kinds, Service types, and embedded PVC usage.
+for fixture in "$TEST_DIR"/fixtures/private-*.yaml; do
+  assert_private_preview "$fixture"
+done
 for fixture in "$TEST_DIR"/fixtures/reject-*.yaml; do
   if assert_private_preview "$fixture" >/dev/null 2>&1; then
     echo "unsafe preview fixture was accepted: $fixture" >&2

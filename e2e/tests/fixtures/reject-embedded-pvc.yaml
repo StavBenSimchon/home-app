@@ -1,0 +1,11 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forbidden-existing-claim
+spec:
+  template:
+    spec:
+      volumes:
+        - name: downloads
+          persistentVolumeClaim:
+            claimName: pre-existing-shared-claim

@@ -26,12 +26,18 @@ ClusterIP only. `httproute.enabled: false` suppresses both HTTPRoute and
 ProxySettingsPolicy. The runner needs no Kubernetes API access and does not
 automount a service-account token.
 
-`tests/assert-private-preview.sh` rejects Ingress, Gateway, HTTPRoute,
-ProxySettingsPolicy, PersistentVolumeClaim, and every Service type other than
-ClusterIP (including LoadBalancer, NodePort, and ExternalName). Focused fixtures
-under `tests/fixtures/` prove each rejection. The same guard checks rendered
-application, AI-mock, and runner assets before the live reference creates a
-namespace.
+`tests/assert-private-preview.sh` uses Python/PyYAML safe parsing to validate
+every document recursively, independent of field order or flow/block style. It
+rejects Ingress, Gateway, HTTPRoute, ProxySettingsPolicy, and
+PersistentVolumeClaim kinds; every explicitly configured Service type other
+than ClusterIP (an omitted type retains the Kubernetes ClusterIP default); and
+`volumeClaimTemplates`, `persistentVolumeClaim`, and `claimName` keys. Standard
+anchors, aliases, and standard tags are resolved safely. Duplicate keys and
+custom tags are rejected, while malformed kinds and Service specs fail closed.
+Fixtures under `tests/fixtures/` cover these cases, including adversarial field
+ordering, flow mappings, multi-document input, and embedded/existing claims.
+The same guard checks rendered application, AI-mock, and runner assets before
+the live reference creates a namespace.
 
 ## Assets
 
@@ -55,12 +61,16 @@ namespace.
 - `run-live.sh`: safety-focused live reference. It requires a full source commit,
   an `rc...` candidate tag, four exact `sha256:` image digests, a new evidence
   directory, and a temporary kubeconfig whose current context is exactly
-  `home-app-e2e-preview`. It uses only `k8s/preview-values.yaml` and the other
-  synthetic assets, renders and checks everything before cluster mutation, and
-  records source/image/chart mappings, checksums, rendered assets, and logs.
+  `home-app-e2e-preview`. Python 3 with PyYAML is required. The same file/context
+  validation guards normal execution and `--cleanup-only`; context is parsed
+  directly so invalid cleanup requests make no `kubectl` calls. The script uses
+  only `k8s/preview-values.yaml` and the other synthetic assets, renders and
+  checks everything before cluster mutation, and records source/image/chart
+  mappings, checksums, rendered assets, and logs.
 - `tests/run-live-test.sh`: mocked `git`/`kubectl`/`helm`/`yq` tests for unsafe
   input rejection, exact evidence, unique namespaces, ownership checks,
-  idempotent cleanup, and cleanup after runner failure. No cluster is contacted.
+  idempotent cleanup, cleanup after runner failure, and verification that
+  invalid cleanup-only kubeconfigs never call `kubectl`. No cluster is contacted.
 - `tests/helm-httproute.sh`: Helm assertions for default, enabled, disabled, and
   supplied preview configurations plus all private-preview fixtures.
 
@@ -109,12 +119,12 @@ export CHECKOUT="C:/path/to/home-app"
 kiri run --rm \
   -v "${CHECKOUT}:/work" -w /work --entrypoint /bin/sh \
   alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc \
-  -c 'set -eu; apk add --no-cache bash >/dev/null; bash e2e/tests/run-live-test.sh'
+  -c 'set -eu; apk add --no-cache bash python3 py3-yaml >/dev/null; bash e2e/tests/run-live-test.sh'
 
 kiri run --rm \
   -v "${CHECKOUT}:/work" -w /work --entrypoint /bin/sh \
   alpine/helm@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba \
-  -c 'set -eu; helm dependency build helm; sh e2e/tests/helm-httproute.sh /work/helm /work/e2e/k8s/preview-values.yaml'
+  -c 'set -eu; apk add --no-cache python3 py3-yaml >/dev/null; helm dependency build helm; sh e2e/tests/helm-httproute.sh /work/helm /work/e2e/k8s/preview-values.yaml'
 ```
 
 These checks may download container packages/chart dependencies inside the
@@ -137,15 +147,18 @@ following **outside** this repository automation:
    `home-app-e2e-*` namespaces. Verify the `e2e_run_token` ownership label before
    deletion. The reference script intentionally deletes only the unique namespace
    it created and refuses mismatched ownership; it does not clean up stale ones.
-5. Supply a full lowercase `source_ref`, a disposable `rc...` `candidate_tag`, and
+5. Install the required runner tools: Bash, Git, kubectl, Helm, mikefarah `yq`,
+   and Python 3 with PyYAML. The script checks these dependencies before use.
+6. Supply a full lowercase `source_ref`, a disposable `rc...` `candidate_tag`, and
    exact backend, frontend, AI-mock, and runner `sha256:` digests. The checklist
    and input descriptions are also embedded in the disabled workflow.
 
 The script traps exits/signals for cleanup. The workflow also uploads evidence
 with `if: always()` and invokes `run-live.sh --cleanup-only` with `if: always()`
-as an idempotent cleanup retry. Evidence includes exact source and chart lock
-mappings, full image references, effective synthetic values, rendered manifests,
-checksums, runner output, and cleanup logs. No live enablement or execution is
+as an idempotent cleanup retry. Both modes apply identical kubeconfig
+file/context validation before any `kubectl` call. Evidence includes exact
+source and chart lock mappings, full image references, effective synthetic
+values, rendered manifests, checksums, runner output, and cleanup logs. No live enablement or execution is
 part of this change.
 
 After any future approved run, confirm namespace deletion and remove disposable

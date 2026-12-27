@@ -12,7 +12,8 @@ name: Live E2E (DISABLED TEMPLATE)
 #      home-app-e2e-* namespaces. Verify the e2e_run_token owner label before
 #      deletion. This template only removes its own namespace and deliberately
 #      does not delete stale or pre-existing namespaces.
-#   4. Confirm that candidate images are disposable, synthetic, digest-pinned,
+#   4. Install Bash, Git, kubectl, Helm, mikefarah yq, and Python 3 with PyYAML.
+#   5. Confirm that candidate images are disposable, synthetic, digest-pinned,
 #      and that the source_ref contains only the reviewed chart/E2E assets.
 # No credential, production values, ingress, or cluster-admin setup belongs here.
 

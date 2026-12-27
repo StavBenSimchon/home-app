@@ -20,8 +20,10 @@ assert_contains() {
 CASE_DIR="$TEST_ROOT/case"
 MOCK_BIN="$CASE_DIR/bin"
 MOCK_STATE="$CASE_DIR/state"
-mkdir -p "$MOCK_BIN" "$MOCK_STATE" "$CASE_DIR/home" "$CASE_DIR/tmp"
+mkdir -p "$MOCK_BIN" "$MOCK_STATE" "$CASE_DIR/home/.kube" "$CASE_DIR/tmp"
 printf 'apiVersion: v1\ncurrent-context: home-app-e2e-preview\n' >"$CASE_DIR/kubeconfig"
+printf 'apiVersion: v1\ncurrent-context: production\n' >"$CASE_DIR/production-kubeconfig"
+cp "$CASE_DIR/kubeconfig" "$CASE_DIR/home/.kube/config"
 : >"$CASE_DIR/kubectl.log"
 : >"$CASE_DIR/helm.log"
 : >"$CASE_DIR/yq.log"
@@ -230,9 +232,42 @@ expect_failure "$CASE_DIR/invalid-digest.log" \
 expect_failure "$CASE_DIR/invalid-tag.log" \
   run_live "$CASE_DIR/evidence-invalid-tag" CANDIDATE_TAG=latest
 expect_failure "$CASE_DIR/invalid-context.log" \
-  run_live "$CASE_DIR/evidence-invalid-context" MOCK_CONTEXT=production
+  run_live "$CASE_DIR/evidence-invalid-context" \
+  KUBECONFIG="$CASE_DIR/production-kubeconfig" MOCK_CONTEXT=production
 [[ ! -e "$MOCK_STATE/created" ]] || fail "invalid input created a namespace"
 printf 'PASS: unsafe digest, tag, and kubeconfig context are rejected\n'
+
+# Cleanup-only performs the same path/context checks before any kubectl call,
+# even when the evidence and ownership label would otherwise authorize deletion.
+CLEANUP_GUARD_EVIDENCE="$CASE_DIR/evidence-cleanup-guard"
+CLEANUP_GUARD_NAMESPACE=home-app-e2e-cleanup-guard
+CLEANUP_GUARD_TOKEN=home-app-e2e-cleanup-guard-token
+mkdir -p "$CLEANUP_GUARD_EVIDENCE"
+printf 'namespace=%s\nrun_token=%s\n' \
+  "$CLEANUP_GUARD_NAMESPACE" "$CLEANUP_GUARD_TOKEN" \
+  >"$CLEANUP_GUARD_EVIDENCE/cleanup.env"
+printf '%s' "$CLEANUP_GUARD_TOKEN" \
+  >"$MOCK_STATE/$CLEANUP_GUARD_NAMESPACE.owner"
+
+: >"$CASE_DIR/kubectl.log"
+expect_failure "$CASE_DIR/cleanup-default-kubeconfig.log" \
+  run_cleanup "$CLEANUP_GUARD_EVIDENCE" KUBECONFIG="$CASE_DIR/home/.kube/config"
+[[ ! -s "$CASE_DIR/kubectl.log" ]] \
+  || fail "default-kubeconfig cleanup called kubectl"
+[[ -f "$MOCK_STATE/$CLEANUP_GUARD_NAMESPACE.owner" ]] \
+  || fail "default-kubeconfig cleanup deleted its namespace"
+
+: >"$CASE_DIR/kubectl.log"
+expect_failure "$CASE_DIR/cleanup-wrong-context.log" \
+  run_cleanup "$CLEANUP_GUARD_EVIDENCE" \
+  KUBECONFIG="$CASE_DIR/production-kubeconfig" MOCK_CONTEXT=production
+[[ ! -s "$CASE_DIR/kubectl.log" ]] \
+  || fail "wrong-context cleanup called kubectl"
+[[ -f "$MOCK_STATE/$CLEANUP_GUARD_NAMESPACE.owner" ]] \
+  || fail "wrong-context cleanup deleted its namespace"
+[[ ! -e "$MOCK_STATE/deleted" ]] || fail "invalid cleanup deleted a namespace"
+rm -f "$MOCK_STATE/$CLEANUP_GUARD_NAMESPACE.owner"
+printf 'PASS: cleanup-only rejects default/user and wrong-context kubeconfigs without kubectl\n'
 
 # Cleanup never deletes a namespace whose ownership label does not match.
 STALE_EVIDENCE="$CASE_DIR/stale-evidence"

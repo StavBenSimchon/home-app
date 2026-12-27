@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Reference implementation for the DISABLED e2e-live.yml.disabled template.
 # It requires an externally approved, preview-only kubeconfig and never uses
-# production values. Tests replace kubectl/helm/yq/git with local mocks.
+# production values. Tests replace cluster/chart tools with local mocks; YAML
+# validation uses Python with PyYAML.
 set -euo pipefail
 
 fail() {
@@ -18,6 +19,38 @@ REPO_ROOT=$(cd -- "$SCRIPT_DIR/.." && pwd)
 PREVIEW_ASSERT="$SCRIPT_DIR/tests/assert-private-preview.sh"
 EXPECTED_CONTEXT=home-app-e2e-preview
 
+validate_kubeconfig() {
+  [[ -n "${KUBECONFIG:-}" ]] || fail "KUBECONFIG is required"
+  [[ "$KUBECONFIG" != *:* && -f "$KUBECONFIG" ]] \
+    || fail "KUBECONFIG must name one existing temporary file"
+  [[ "$KUBECONFIG" != "${HOME:-}/.kube/config" ]] \
+    || fail "the default/user kubeconfig is forbidden"
+
+  command -v python3 >/dev/null 2>&1 || fail "required tool not found: python3"
+  python3 -c 'import yaml' >/dev/null 2>&1 \
+    || fail "Python PyYAML is required for safe kubeconfig parsing"
+
+  # Parse the file directly so an invalid context is rejected without calling
+  # kubectl (including during cleanup-only). SafeLoader rejects custom tags.
+  current_context=$(python3 - "$KUBECONFIG" <<'PY'
+import sys
+import yaml
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        config = yaml.safe_load(stream)
+except (OSError, UnicodeError, yaml.YAMLError):
+    sys.exit(1)
+
+if not isinstance(config, dict) or not isinstance(config.get("current-context"), str):
+    sys.exit(1)
+print(config["current-context"])
+PY
+  ) || fail "could not safely parse the preview kubeconfig"
+  [[ "$current_context" == "$EXPECTED_CONTEXT" ]] \
+    || fail "kubeconfig current-context must be $EXPECTED_CONTEXT"
+}
+
 collect_debug_evidence() {
   local evidence_dir=$1 namespace=$2
   mkdir -p "$evidence_dir/logs"
@@ -33,8 +66,6 @@ cleanup_from_evidence() {
   local evidence_dir=$1 state namespace run_token ownership status
   state="$evidence_dir/cleanup.env"
   [[ -f "$state" ]] || return 0
-  [[ -n "${KUBECONFIG:-}" && -f "$KUBECONFIG" ]] \
-    || { printf 'Error: preview kubeconfig is unavailable for cleanup\n' >&2; return 1; }
 
   namespace=$(sed -n 's/^namespace=//p' "$state")
   run_token=$(sed -n 's/^run_token=//p' "$state")
@@ -68,6 +99,7 @@ cleanup_from_evidence() {
 if [[ "${1:-}" == "--cleanup-only" ]]; then
   (( $# == 1 )) || usage
   [[ -n "${EVIDENCE_DIR:-}" ]] || fail "EVIDENCE_DIR is required for cleanup"
+  validate_kubeconfig
   cleanup_from_evidence "$EVIDENCE_DIR"
   exit 0
 elif (( $# != 0 )); then
@@ -87,10 +119,6 @@ for name in BACKEND_DIGEST FRONTEND_DIGEST AI_MOCK_DIGEST RUNNER_DIGEST; do
   [[ "${!name}" =~ ^sha256:[0-9a-f]{64}$ ]] \
     || fail "$name must be an exact sha256 digest"
 done
-[[ "$KUBECONFIG" != *:* && -f "$KUBECONFIG" ]] \
-  || fail "KUBECONFIG must name one existing temporary file"
-[[ "$KUBECONFIG" != "${HOME:-}/.kube/config" ]] \
-  || fail "the default/user kubeconfig is forbidden"
 [[ ! -e "$EVIDENCE_DIR" ]] \
   || fail "EVIDENCE_DIR must be new and unique for every run"
 
@@ -99,14 +127,11 @@ for tool in git kubectl helm yq awk sed grep sha256sum od tr; do
 done
 [[ -x "$PREVIEW_ASSERT" ]] || fail "private-preview assertion is not executable: $PREVIEW_ASSERT"
 
+validate_kubeconfig
 resolved_ref=$(git -C "$REPO_ROOT" rev-parse HEAD) \
   || fail "could not resolve the source commit"
 [[ "$resolved_ref" == "$SOURCE_REF" ]] \
   || fail "checkout HEAD does not match SOURCE_REF"
-current_context=$(kubectl config current-context) \
-  || fail "could not read the preview kubeconfig context"
-[[ "$current_context" == "$EXPECTED_CONTEXT" ]] \
-  || fail "kubeconfig current-context must be $EXPECTED_CONTEXT"
 
 registry=ghcr.io/stavbensimchon/home-app
 backend_image="$registry/backend:$CANDIDATE_TAG@$BACKEND_DIGEST"
@@ -240,8 +265,9 @@ printf 'source_ref=%s\nchart_path=helm\nchart_version=%s\nchart_lock_digest=%s\n
 (
   cd "$REPO_ROOT"
   sha256sum e2e/run-live.sh e2e/tests/assert-private-preview.sh \
-    e2e/k8s/preview-values.yaml e2e/k8s/ai-key.yaml e2e/k8s/ai-mock.yaml \
-    e2e/k8s/e2e-runner.yaml helm/Chart.yaml helm/Chart.lock
+    e2e/tests/assert-private-preview.py e2e/k8s/preview-values.yaml \
+    e2e/k8s/ai-key.yaml e2e/k8s/ai-mock.yaml e2e/k8s/e2e-runner.yaml \
+    helm/Chart.yaml helm/Chart.lock
 ) >"$EVIDENCE_DIR/source/SHA256SUMS"
 cp "$chart_dir/Chart.yaml" "$chart_dir/Chart.lock" "$EVIDENCE_DIR/chart/"
 cp "$preview_values" "$EVIDENCE_DIR/chart/source-values.yaml"
