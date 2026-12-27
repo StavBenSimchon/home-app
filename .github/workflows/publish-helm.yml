@@ -45,7 +45,7 @@ jobs:
 
       - name: Mint home-infra token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           # CI_APP_ID works as a repo variable or secret
           app-id: ${{ vars.CI_APP_ID || secrets.CI_APP_ID }}
