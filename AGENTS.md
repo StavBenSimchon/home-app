@@ -41,3 +41,8 @@ Multi-service "home-app" platform. The fitness module is an **AI coaching app**:
 - When creating or modifying privileged workflow references, pin reusable actions to a full commit SHA with a version comment. Do not copy legacy mutable `@main` references.
 - Keep application-specific AI/E2E logic local and generic reusable logic in `github-actions`.
 - Update `home-platform-docs` when changing delivery triggers, approval boundaries, infrastructure expectations, or rollback behavior.
+
+## Security baselines and artifact retention
+- Follow `.github/security/README.md`. Baselines require stable fingerprints, owner, reason, issue/PR, and inclusive expiry; block only new or expired HIGH/CRITICAL findings and fail closed on malformed input/infrastructure errors.
+- Remove baseline entries as remediation lands; never broadly ignore findings or automatically extend expiry. Keep security evidence artifacts for 30 days.
+- Automatic GHCR cleanup is disabled by `home-app` PR **#30** and `github-actions` PR **#7**. Do not re-enable deletion or use the action manually; verify and retain rollback artifacts directly until an explicit-allowlist design is approved.
