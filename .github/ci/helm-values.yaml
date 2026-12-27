@@ -1,0 +1,22 @@
+# Synthetic values used only for CI rendering and schema validation.
+image:
+  tag: ci
+  pullPolicy: IfNotPresent
+
+backend:
+  api_secret_name: ci-ai
+  env:
+    DEBUG: "false"
+
+postgresql:
+  enabled: true
+  auth:
+    username: ci
+    password: ci-postgres-password
+    database: ci
+
+httproute:
+  hostname: ci.example.com
+  parentRef:
+    name: ci-gateway
+    namespace: ci-system

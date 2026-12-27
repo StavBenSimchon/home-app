@@ -1,0 +1,6 @@
+dependencies:
+- name: postgresql
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 16.7.27
+digest: sha256:1e04e4cf14ac9466f44b95dc7fd06d71e66df736a8a145298e34a63cf0079a56
+generated: "2026-12-27T19:05:29.686234528Z"
