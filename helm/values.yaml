@@ -78,6 +78,8 @@ frontend:
 
 # -- Gateway API HTTPRoute configuration
 httproute:
+  # -- Set false for private previews that use port-forward instead of ingress.
+  enabled: true
   hostname: home-app.example.com
   # -- Backend upstream timeout, applied via ProxySettingsPolicy (e.g. "180s", "300s").
   # NGINX Gateway Fabric ignores HTTPRoute spec.rules[].timeouts, so the policy is required.

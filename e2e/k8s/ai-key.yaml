@@ -1,0 +1,10 @@
+# Public synthetic value required by the existing chart; not a real credential.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: home-app-e2e-ai
+  labels:
+    app.kubernetes.io/name: home-app-e2e
+type: Opaque
+stringData:
+  AI_API_KEY: e2e-dummy-key-not-a-secret

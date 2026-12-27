@@ -68,7 +68,8 @@ class TestJobs:
         created = res.json()
         assert created["url"] == VALID_URL
         assert created["format"] == "pdf"
-        assert created["status"] in ("waiting", "working")
+        # The fake runner can finish before the response is serialized.
+        assert created["status"] in ("waiting", "working", "done")
 
         done = await wait_for_job(client, created["id"], "done")
         assert done["progress"] == 100

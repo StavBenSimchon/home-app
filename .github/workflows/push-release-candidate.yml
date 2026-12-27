@@ -1,0 +1,109 @@
+name: Push Release Candidate
+
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Disposable image tag (for example rc1; latest is forbidden)"
+        required: true
+        default: "rc1"
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    name: publish-release-candidate
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.label.name == 'publish-rc' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || 'rc1' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: Validate disposable tag
+        run: |
+          if [[ ! "${TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "${TAG}" == "latest" ]]; then
+            echo "TAG must be a safe, disposable tag other than latest" >&2
+            exit 2
+          fi
+
+      - name: Log in to GHCR
+        run: printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push release-candidate images
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/stavbensimchon/home-app"
+          common=(--push --provenance=false --sbom=false)
+
+          docker buildx build "${common[@]}" --target prod \
+            --metadata-file "${RUNNER_TEMP}/backend-metadata.json" \
+            --tag "${registry}/backend:${TAG}" ./backend
+          docker buildx build "${common[@]}" --target prod \
+            --metadata-file "${RUNNER_TEMP}/frontend-metadata.json" \
+            --tag "${registry}/frontend:${TAG}" ./frontend
+          docker buildx build "${common[@]}" \
+            --metadata-file "${RUNNER_TEMP}/ai-mock-metadata.json" \
+            --tag "${registry}/e2e-ai-mock:${TAG}" ./e2e/mock-ai
+          docker buildx build "${common[@]}" \
+            --metadata-file "${RUNNER_TEMP}/runner-metadata.json" \
+            --tag "${registry}/e2e-runner:${TAG}" ./e2e
+
+          backend_digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/backend-metadata.json")
+          frontend_digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/frontend-metadata.json")
+          ai_mock_digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/ai-mock-metadata.json")
+          runner_digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/runner-metadata.json")
+          {
+            echo "## Release candidate \`${TAG}\`"
+            echo
+            echo "- \`${registry}/backend:${TAG}\` — \`${backend_digest}\`"
+            echo "- \`${registry}/frontend:${TAG}\` — \`${frontend_digest}\`"
+            echo "- \`${registry}/e2e-ai-mock:${TAG}\` — \`${ai_mock_digest}\`"
+            echo "- \`${registry}/e2e-runner:${TAG}\` — \`${runner_digest}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  publish-mock:
+    name: publish-fixed-ai-mock
+    if: ${{ github.event.label.name == 'publish-mock-rc1-fix1' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: rc1-fix1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: Validate disposable tag
+        run: |
+          if [[ ! "${TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "${TAG}" == "latest" ]]; then
+            echo "TAG must be a safe, disposable tag other than latest" >&2
+            exit 2
+          fi
+
+      - name: Log in to GHCR
+        run: printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push fixed AI mock
+        run: |
+          set -euo pipefail
+          image="ghcr.io/stavbensimchon/home-app/e2e-ai-mock:${TAG}"
+          docker buildx build --push --provenance=false --sbom=false \
+            --metadata-file "${RUNNER_TEMP}/ai-mock-metadata.json" \
+            --tag "${image}" ./e2e/mock-ai
+          digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/ai-mock-metadata.json")
+          {
+            echo "## Fixed AI mock \`${TAG}\`"
+            echo
+            echo "- \`${image}\` — \`${digest}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
