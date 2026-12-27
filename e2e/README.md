@@ -1,10 +1,14 @@
-# Release-candidate E2E (initial increment)
+# Release-candidate E2E
 
-**Status: live API smoke and the Playwright journey passed on 2026-12-27.** The
-validated run used digest-pinned images in a disposable namespace. The namespace
-and temporary kubeconfig were deleted afterward. Earlier iterations fixed the
-mock request-size limit, added a service-readiness wait, and moved Playwright
-results to `/tmp/test-results`.
+**Status: historical manual live API smoke and Playwright journey passed on
+2026-12-27.** That run used digest-pinned images in a disposable namespace and
+removed the namespace and temporary kubeconfig afterward.
+
+The new `.github/workflows/e2e-live.yml.disabled` template and `run-live.sh`
+reference implementation are **disabled and have not been executed against a
+cluster**. They have static and mocked safety tests only. Live E2E remains
+pending a dedicated runner, environment approval, least-privilege RBAC, and the
+external cleanup process described below.
 
 ## Safety and isolation
 
@@ -14,165 +18,136 @@ results to `/tmp/test-results`.
 > ingress, DNS, a public load balancer, or a shared/untrusted cluster. Any workload
 > that can reach the ClusterIP services may be able to call the APIs. The AI key and
 > PostgreSQL password in these files are public synthetic values, not credentials.
-> There are no production secrets, persistent volumes, publish workflows, or
-> production values in this increment.
+> Never substitute production values, credentials, or a production kubeconfig.
 
-The preview uses a new PostgreSQL database with persistence disabled, an `emptyDir`
-for Scribd downloads, a deterministic standard-library AI mock, and ClusterIP only.
-`httproute.enabled: false` suppresses both HTTPRoute and ProxySettingsPolicy. The
-runner needs no Kubernetes API access and does not automount a service-account token.
+The preview uses a new PostgreSQL database with persistence disabled, an
+`emptyDir` for Scribd downloads, a deterministic standard-library AI mock, and
+ClusterIP only. `httproute.enabled: false` suppresses both HTTPRoute and
+ProxySettingsPolicy. The runner needs no Kubernetes API access and does not
+automount a service-account token.
+
+`tests/assert-private-preview.sh` rejects Ingress, Gateway, HTTPRoute,
+ProxySettingsPolicy, PersistentVolumeClaim, and every Service type other than
+ClusterIP (including LoadBalancer, NodePort, and ExternalName). Focused fixtures
+under `tests/fixtures/` prove each rejection. The same guard checks rendered
+application, AI-mock, and runner assets before the live reference creates a
+namespace.
 
 ## Assets
 
 - `mock-ai/mock_ai.py`: deterministic `POST /chat/completions` mock. Its
   `choices[0].message.content` is always a string; structured answers are JSON
   encoded inside that string. It covers questions, initial/finalized plans, a
-  current-week flexible entry (`day_of_week: null`), coach/refinement messages, and
-  training analysis with `assessment`.
+  current-week flexible entry (`day_of_week: null`), coach/refinement messages,
+  and training analysis with `assessment`.
 - `api-smoke.mjs`: Node built-in `fetch`/`assert` API smoke against the real `/api`
   mount. It covers `/`, goals, AI settings, questions, plan persistence, Scribd
   jobs/files, coach chat, workout completion, AI refinement finalization, and
   `insights.payload.source == "ai"`.
 - `browser/release-candidate.spec.ts`: one Playwright flow covering dashboard to
   Fitness, AI onboarding, a visible Calendar activity, and Workout/Progress tabs.
-- `wait-for-services.mjs`: retries backend, frontend, and AI mock health checks before
-  starting the tests; the same script is mounted from the runner ConfigMap.
-- `k8s/`: synthetic Helm values, dummy AI key, AI mock Deployment/Service, and runner
-  Job/ConfigMap. Application images are digest-pinned; the fixed mock uses `rc1-fix1`.
-- `tests/helm-httproute.sh`: Helm assertions for the default, explicitly enabled,
-  explicitly disabled, and supplied preview configurations.
+- `wait-for-services.mjs`: retries backend, frontend, and AI mock health checks
+  before starting the tests; the same script is mounted from the runner ConfigMap.
+- `k8s/`: synthetic Helm values, dummy AI key, AI mock Deployment/Service, and
+  runner Job/ConfigMap. The checked-in images are historical pinned examples;
+  the live reference replaces all four application/E2E images with its explicit
+  candidate tag and digest inputs.
+- `run-live.sh`: safety-focused live reference. It requires a full source commit,
+  an `rc...` candidate tag, four exact `sha256:` image digests, a new evidence
+  directory, and a temporary kubeconfig whose current context is exactly
+  `home-app-e2e-preview`. It uses only `k8s/preview-values.yaml` and the other
+  synthetic assets, renders and checks everything before cluster mutation, and
+  records source/image/chart mappings, checksums, rendered assets, and logs.
+- `tests/run-live-test.sh`: mocked `git`/`kubectl`/`helm`/`yq` tests for unsafe
+  input rejection, exact evidence, unique namespaces, ownership checks,
+  idempotent cleanup, and cleanup after runner failure. No cluster is contacted.
+- `tests/helm-httproute.sh`: Helm assertions for default, enabled, disabled, and
+  supplied preview configurations plus all private-preview fixtures.
 
-Playwright and its npm lockfile are pinned to **1.56.1**, matching the digest-pinned
-`mcr.microsoft.com/playwright:v1.56.1-jammy` browser image. The mock uses only the
-Python standard library on digest-pinned `python:3.12.12-slim-bookworm`.
+Playwright and its npm lockfile are pinned to **1.56.1**, matching the
+digest-pinned `mcr.microsoft.com/playwright:v1.56.1-jammy` browser image. The
+mock uses only the Python standard library on digest-pinned
+`python:3.12.12-slim-bookworm`.
 
 ## Fresh-data and ordering contract
 
-Every run requires a **new namespace/new database**. Initially there must be no goals,
-Scribd jobs, or Scribd files, and `AI_MODEL` must be `e2e-model`. The API smoke runs
-first and deletes its goal in `finally`. The browser test then asserts an empty goal
-list and deletes only its `E2E Flexible Goal` in `finally`.
+Every run requires a **new namespace/new database**. Initially there must be no
+goals, Scribd jobs, or Scribd files, and `AI_MODEL` must be `e2e-model`. The API
+smoke runs first and deletes its goal in `finally`. The browser test then asserts
+an empty goal list and deletes only its `E2E Flexible Goal` in `finally`.
 
-The mock returns `start_date: null`; the real backend normalizes that to the current
-week's Sunday. Its flexible week-1 entry is therefore visible in Today on any weekday.
-IDs/timestamps and the workout's `performed_at` (today) naturally vary; AI response
-payloads do not.
+The mock returns `start_date: null`; the real backend normalizes that to the
+current week's Sunday. Its flexible week-1 entry is therefore visible in Today on
+any weekday. IDs/timestamps and the workout's `performed_at` (today) naturally
+vary; AI response payloads do not.
 
 Do not rerun against a failed or already-used preview. A failed cleanup, manually
 created data, an earlier Scribd job, or a completed Job invalidates the fresh-data
 contract. Delete and recreate the whole namespace instead. No Scribd download is
 started by this smoke, so these checks do not contact Scribd.
 
-## Checks executed in containers
+## Containerized static and mocked checks
 
-From this checkout on the maintainer's Windows/Git Bash environment:
+Never run project tooling on the host. The authoritative commands and pinned
+images are in `.github/workflows/ci.yml` and `e2e-static.yml`:
+
+- `CI / automation-scripts`: existing `update-home-infra` action tests, ShellCheck,
+  and actionlint for the changed workflows and their inline scripts.
+- `CI / helm`: chart lint/render with a synthetic nonempty `backendTimeout`, then
+  strict kubeconform validation including the vendored ProxySettingsPolicy schema.
+- `E2E Static Validation / live-script-mocks`: all mocked `run-live.sh` safety
+  tests.
+- `E2E Static Validation / e2e-helm`: route rendering and private-preview fixtures.
+- `E2E Static Validation / e2e-manifests`: strict raw-resource schema validation.
+
+For example, from a checkout on the maintainer's Windows/Git Bash environment:
 
 ```bash
-cd "C:\Users\stvbs\git\home-app"
 export MSYS_NO_PATHCONV=1
+export CHECKOUT="C:/path/to/home-app"
 
-# Mock protocol/unit tests: 5 tests passed.
 kiri run --rm \
-  -v "C:\Users\stvbs\git\home-app\e2e:/src/e2e" \
-  -w /src/e2e/mock-ai \
-  python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c \
-  python -m unittest discover -s tests -v
+  -v "${CHECKOUT}:/work" -w /work --entrypoint /bin/sh \
+  alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc \
+  -c 'set -eu; apk add --no-cache bash >/dev/null; bash e2e/tests/run-live-test.sh'
 
-# Both E2E images built successfully.
-kiri build -t home-app-e2e-ai-mock:rc1 e2e/mock-ai
-kiri build -t home-app-e2e-runner:rc1 e2e
-
-# API syntax passed; Playwright discovered one test without launching a browser.
-kiri run --rm home-app-e2e-runner:rc1 npm run check:api
-kiri run --rm home-app-e2e-runner:rc1 npm run test:list
-
-# Default/enabled/disabled HTTPRoute and private/no-PVC preview renders passed.
-kiri run --rm --entrypoint sh \
-  -v "C:\Users\stvbs\git\home-app\helm:/src/helm" \
-  -v "C:\Users\stvbs\git\home-app\e2e:/src/e2e" \
-  alpine/helm:3.17.3@sha256:d899e6316789fec04ee95300a18e454b7942539cbb3d89bde3e0655d6ca2e895 \
-  /src/e2e/tests/helm-httproute.sh /src/helm /src/e2e/k8s/preview-values.yaml
-
-# Raw manifest schemas passed: 4 resources, 0 invalid/errors.
 kiri run --rm \
-  -v "C:\Users\stvbs\git\home-app\e2e:/src/e2e" \
-  ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c \
-  -strict -summary -kubernetes-version 1.37.0 \
-  /src/e2e/k8s/ai-key.yaml /src/e2e/k8s/ai-mock.yaml /src/e2e/k8s/e2e-runner.yaml
+  -v "${CHECKOUT}:/work" -w /work --entrypoint /bin/sh \
+  alpine/helm@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba \
+  -c 'set -eu; helm dependency build helm; sh e2e/tests/helm-httproute.sh /work/helm /work/e2e/k8s/preview-values.yaml'
 ```
 
-Adjust the absolute mount paths if the checkout is elsewhere. Existing
-backend/frontend test suites were not run because this increment does not change
-their source. Live E2E subsequently passed; see the status above.
+These checks may download container packages/chart dependencies inside the
+container, but they do not contact a Kubernetes cluster.
 
-## Maintainer build and disposable deployment — REFERENCE RUNBOOK
+## Disabled live automation — enablement prerequisites
 
-The following manually builds/pushes only `rc1` images. The validated run instead
-used the maintainer-controlled `publish-rc` and `publish-mock-rc1-fix1` label
-workflows. These commands must never use `latest` or a production tag. Registry push
-requires the maintainer's existing registry authentication; no credentials are read
-or stored by these assets.
+`.github/workflows/e2e-live.yml.disabled` cannot be run by GitHub because of its
+suffix. Before renaming it to `e2e-live.yml`, a human must complete all of the
+following **outside** this repository automation:
 
-```bash
-cd "C:\Users\stvbs\git\home-app"
-export MSYS_NO_PATHCONV=1
-export RC_TAG=rc1
+1. Provision a dedicated `[self-hosted, linux, home-app-e2e]` runner and configure
+   the `home-app-e2e-preview` GitHub environment with required reviewers.
+2. Review externally provisioned least-privilege RBAC limited to disposable
+   preview namespaces. Do not use cluster-admin or production credentials.
+3. Store a preview-only kubeconfig in the `HOME_APP_E2E_PREVIEW_KUBECONFIG`
+   secret. Its current context must be `home-app-e2e-preview`; the workflow
+   writes it to an owner-only temporary file and always removes it.
+4. Establish and run an **external stale-namespace cleanup process** for expired
+   `home-app-e2e-*` namespaces. Verify the `e2e_run_token` ownership label before
+   deletion. The reference script intentionally deletes only the unique namespace
+   it created and refuses mismatched ownership; it does not clean up stale ones.
+5. Supply a full lowercase `source_ref`, a disposable `rc...` `candidate_tag`, and
+   exact backend, frontend, AI-mock, and runner `sha256:` digests. The checklist
+   and input descriptions are also embedded in the disabled workflow.
 
-kiri build --target prod -t ghcr.io/stavbensimchon/home-app/backend:${RC_TAG} backend
-kiri build --target prod -t ghcr.io/stavbensimchon/home-app/frontend:${RC_TAG} frontend
-kiri build -t ghcr.io/stavbensimchon/home-app/e2e-ai-mock:${RC_TAG} e2e/mock-ai
-kiri build -t ghcr.io/stavbensimchon/home-app/e2e-runner:${RC_TAG} e2e
+The script traps exits/signals for cleanup. The workflow also uploads evidence
+with `if: always()` and invokes `run-live.sh --cleanup-only` with `if: always()`
+as an idempotent cleanup retry. Evidence includes exact source and chart lock
+mappings, full image references, effective synthetic values, rendered manifests,
+checksums, runner output, and cleanup logs. No live enablement or execution is
+part of this change.
 
-kiri push ghcr.io/stavbensimchon/home-app/backend:${RC_TAG}
-kiri push ghcr.io/stavbensimchon/home-app/frontend:${RC_TAG}
-kiri push ghcr.io/stavbensimchon/home-app/e2e-ai-mock:${RC_TAG}
-kiri push ghcr.io/stavbensimchon/home-app/e2e-runner:${RC_TAG}
-```
-
-Using a configured, dedicated Kubernetes admin context, create a **new disposable
-namespace**, install only the synthetic resources, and run the Job. The commands
-below are a reference runbook; the validated run used equivalent operations.
-
-```bash
-kubectl create namespace home-app-e2e
-kubectl -n home-app-e2e apply \
-  -f e2e/k8s/ai-key.yaml \
-  -f e2e/k8s/ai-mock.yaml
-kubectl -n home-app-e2e rollout status deployment/e2e-ai-mock --timeout=2m
-
-helm upgrade --install home-app-e2e ./helm \
-  --namespace home-app-e2e \
-  --values e2e/k8s/preview-values.yaml \
-  --wait --timeout 5m
-
-kubectl -n home-app-e2e apply -f e2e/k8s/e2e-runner.yaml
-kubectl -n home-app-e2e wait \
-  --for=condition=complete job/home-app-e2e-runner --timeout=5m
-kubectl -n home-app-e2e logs job/home-app-e2e-runner --all-pods=true
-```
-
-If the Job fails, inspect it before deleting the namespace:
-
-```bash
-kubectl -n home-app-e2e get pods -l app.kubernetes.io/component=e2e-runner
-kubectl -n home-app-e2e logs job/home-app-e2e-runner --all-pods=true
-```
-
-For private manual inspection **after** the runner, use only a local port-forward;
-do not create ingress/DNS. Using the UI creates data, so recreate the namespace
-before another runner invocation.
-
-```bash
-kubectl -n home-app-e2e port-forward service/home-app-e2e-frontend 8080:8080
-# Open http://127.0.0.1:8080, then stop port-forward with Ctrl+C.
-```
-
-## Cleanup — COMPLETED for the validated run; REQUIRED after every future run
-
-```bash
-kubectl delete namespace home-app-e2e --wait=true
-```
-
-This removes the fresh database, dummy key, mock, application, Job, and all synthetic
-data. Also remove the disposable `rc1` and `rc1-fix1` registry images when they are no longer needed.
-Do not clean up or reuse any production namespace.
+After any future approved run, confirm namespace deletion and remove disposable
+registry images when they are no longer needed. Never clean up or reuse a
+production namespace.

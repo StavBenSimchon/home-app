@@ -1,0 +1,5 @@
+apiVersion: gateway.nginx.org/v1alpha1
+kind: ProxySettingsPolicy
+metadata:
+  name: forbidden-public-policy
+spec: {}
