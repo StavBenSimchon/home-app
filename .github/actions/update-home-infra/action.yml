@@ -1,5 +1,5 @@
 name: Update Home Infra
-description: Bump image tags and chart version in the home-infra repo
+description: Update home-infra on a unique branch and open a GitOps pull request
 
 inputs:
   app-name:
@@ -20,49 +20,73 @@ inputs:
     description: Frontend image short SHA (leave empty to skip)
   token:
     required: true
-    description: Token with write access to home-infra (GitHub App installation token or PAT)
+    description: Token with contents:write and pull-requests:write on home-infra (typically a GitHub App installation token)
+  base-branch:
+    required: false
+    default: "main"
+    description: Branch in home-infra to check out and use as the pull request base
+  target-repository:
+    required: false
+    default: "StavBenSimchon/home-infra"
+    description: GitHub repository to update, in owner/name form
+  branch-prefix:
+    required: false
+    default: "automation"
+    description: Safe prefix for the generated automation branch
+  validation-url:
+    required: false
+    default: ""
+    description: Optional link to validation evidence to include in the pull request
+  draft:
+    required: false
+    default: "false"
+    description: Open the pull request as a draft (true or false)
+
+outputs:
+  pr-url:
+    description: URL of the created pull request (empty when no change was needed)
+    value: ${{ steps.update.outputs.pr-url }}
+  branch:
+    description: Pushed automation branch (empty when no change was needed)
+    value: ${{ steps.update.outputs.branch }}
 
 runs:
   using: "composite"
   steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        BASE_BRANCH: ${{ inputs.base-branch }}
+        TARGET_REPOSITORY: ${{ inputs.target-repository }}
+        BRANCH_PREFIX: ${{ inputs.branch-prefix }}
+        VALIDATION_URL: ${{ inputs.validation-url }}
+        DRAFT: ${{ inputs.draft }}
+      run: bash "${{ github.action_path }}/action.sh" --validate-only
+
     - name: Checkout home-infra
-      uses: actions/checkout@v4
+      if: ${{ inputs.chart-version != '' || inputs.backend-tag != '' || inputs.frontend-tag != '' }}
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       with:
-        repository: StavBenSimchon/home-infra
+        repository: ${{ inputs.target-repository }}
+        ref: ${{ inputs.base-branch }}
         token: ${{ inputs.token }}
         path: home-infra
+        persist-credentials: false
 
-    - name: Update chart version
-      if: ${{ inputs.chart-version != '' }}
+    - name: Update branch and open pull request
+      id: update
+      if: ${{ inputs.chart-version != '' || inputs.backend-tag != '' || inputs.frontend-tag != '' }}
       shell: bash
-      run: |
-        yq -i '.spec.sources[0].targetRevision = "${{ inputs.chart-version }}"' \
-          "home-infra/environments/live/applications/${{ inputs.app-name }}.yaml"
-
-    - name: Update backend tag
-      if: ${{ inputs.backend-tag != '' }}
-      shell: bash
-      run: |
-        yq -i '.backend.image.tag = "${{ inputs.backend-tag }}"' \
-          "home-infra/environments/live/values/${{ inputs.app-name }}-values.yaml"
-
-    - name: Update frontend tag
-      if: ${{ inputs.frontend-tag != '' }}
-      shell: bash
-      run: |
-        yq -i '.frontend.image.tag = "${{ inputs.frontend-tag }}"' \
-          "home-infra/environments/live/values/${{ inputs.app-name }}-values.yaml"
-
-    - name: Commit and push
-      shell: bash
-      run: |
-        cd home-infra
-        git config user.name "Home App Bot"
-        git config user.email "bot@home-app.bubblerock.org"
-        git add .
-        msg="chore: update home-app"
-        [ -n "${{ inputs.chart-version }}" ] && msg="$msg to chart ${{ inputs.chart-version }}"
-        [ -n "${{ inputs.backend-tag }}" ] && msg="$msg, backend ${{ inputs.backend-tag }}"
-        [ -n "${{ inputs.frontend-tag }}" ] && msg="$msg, frontend ${{ inputs.frontend-tag }}"
-        git diff --cached --quiet || git commit -m "$msg"
-        git push
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        CHART_VERSION: ${{ inputs.chart-version }}
+        BACKEND_TAG: ${{ inputs.backend-tag }}
+        FRONTEND_TAG: ${{ inputs.frontend-tag }}
+        HOME_INFRA_TOKEN: ${{ inputs.token }}
+        BASE_BRANCH: ${{ inputs.base-branch }}
+        TARGET_REPOSITORY: ${{ inputs.target-repository }}
+        BRANCH_PREFIX: ${{ inputs.branch-prefix }}
+        VALIDATION_URL: ${{ inputs.validation-url }}
+        DRAFT: ${{ inputs.draft }}
+      run: bash "${{ github.action_path }}/action.sh"
