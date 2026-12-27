@@ -6,5 +6,6 @@ COPY --chown=pwuser:pwuser package.json package-lock.json ./
 RUN npm ci
 COPY --chown=pwuser:pwuser api-smoke.mjs playwright.config.ts ./
 COPY --chown=pwuser:pwuser browser ./browser
+RUN chown pwuser:pwuser /home/pwuser/e2e
 USER pwuser
 CMD ["npm", "run", "test:e2e"]

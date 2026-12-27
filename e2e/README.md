@@ -1,8 +1,10 @@
 # Release-candidate E2E (initial increment)
 
-**Status: static/unit/Helm checks only. No registry push, deployment, port-forward,
-live API smoke, or browser run has been executed.** The cluster steps below are a
-maintainer runbook, not a record of actions taken.
+**Status: live API smoke and the Playwright journey passed on 2026-12-27.** The
+validated run used digest-pinned images in a disposable namespace. The namespace
+and temporary kubeconfig were deleted afterward. Earlier iterations fixed the
+mock request-size limit, added a service-readiness wait, and moved Playwright
+results to `/tmp/test-results`.
 
 ## Safety and isolation
 
@@ -33,8 +35,10 @@ runner needs no Kubernetes API access and does not automount a service-account t
   `insights.payload.source == "ai"`.
 - `browser/release-candidate.spec.ts`: one Playwright flow covering dashboard to
   Fitness, AI onboarding, a visible Calendar activity, and Workout/Progress tabs.
+- `wait-for-services.mjs`: retries backend, frontend, and AI mock health checks before
+  starting the tests; the same script is mounted from the runner ConfigMap.
 - `k8s/`: synthetic Helm values, dummy AI key, AI mock Deployment/Service, and runner
-  Job. Images use the disposable `rc1` tag; both Docker base images are digest-pinned.
+  Job/ConfigMap. Application images are digest-pinned; the fixed mock uses `rc1-fix1`.
 - `tests/helm-httproute.sh`: Helm assertions for the default, explicitly enabled,
   explicitly disabled, and supplied preview configurations.
 
@@ -99,12 +103,13 @@ kiri run --rm \
 
 Adjust the absolute mount paths if the checkout is elsewhere. Existing
 backend/frontend test suites were not run because this increment does not change
-their source. Live E2E remains unexecuted.
+their source. Live E2E subsequently passed; see the status above.
 
-## Maintainer build and disposable deployment — NOT EXECUTED
+## Maintainer build and disposable deployment — REFERENCE RUNBOOK
 
-The following manually builds/pushes only `rc1` images. It does not add or modify a
-publish workflow and must never use `latest` or a production tag. Registry push
+The following manually builds/pushes only `rc1` images. The validated run instead
+used the maintainer-controlled `publish-rc` and `publish-mock-rc1-fix1` label
+workflows. These commands must never use `latest` or a production tag. Registry push
 requires the maintainer's existing registry authentication; no credentials are read
 or stored by these assets.
 
@@ -125,10 +130,10 @@ kiri push ghcr.io/stavbensimchon/home-app/e2e-runner:${RC_TAG}
 ```
 
 Using a configured, dedicated Kubernetes admin context, create a **new disposable
-namespace**, install only the synthetic resources, and run the Job:
+namespace**, install only the synthetic resources, and run the Job. The commands
+below are a reference runbook; the validated run used equivalent operations.
 
 ```bash
-# All commands in this section are maintainer steps and were NOT executed.
 kubectl create namespace home-app-e2e
 kubectl -n home-app-e2e apply \
   -f e2e/k8s/ai-key.yaml \
@@ -162,12 +167,12 @@ kubectl -n home-app-e2e port-forward service/home-app-e2e-frontend 8080:8080
 # Open http://127.0.0.1:8080, then stop port-forward with Ctrl+C.
 ```
 
-## Cleanup — REQUIRED, NOT EXECUTED
+## Cleanup — COMPLETED for the validated run; REQUIRED after every future run
 
 ```bash
 kubectl delete namespace home-app-e2e --wait=true
 ```
 
 This removes the fresh database, dummy key, mock, application, Job, and all synthetic
-data. Also remove the disposable `rc1` registry images when they are no longer needed.
+data. Also remove the disposable `rc1` and `rc1-fix1` registry images when they are no longer needed.
 Do not clean up or reuse any production namespace.

@@ -1,3 +1,71 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: home-app-e2e-wait-script
+  labels:
+    app.kubernetes.io/name: home-app-e2e
+    app.kubernetes.io/component: e2e-runner
+data:
+  wait-for-services.mjs: |
+    const required = ["API_BASE_URL", "APP_BASE_URL", "AI_MOCK_BASE_URL"];
+    for (const name of required) {
+      if (!process.env[name]) {
+        throw new Error(`${name} is required`);
+      }
+    }
+
+    const targets = [
+      ["backend", `${process.env.API_BASE_URL}/`],
+      ["frontend", `${process.env.APP_BASE_URL}/`],
+      ["AI mock", `${process.env.AI_MOCK_BASE_URL}/healthz`],
+    ];
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const maxAttempts = 30;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const responses = await Promise.all(
+          targets.map(async ([name, url]) => {
+            const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+            if (!response.ok) {
+              throw new Error(`${name} returned HTTP ${response.status}`);
+            }
+            return response;
+          }),
+        );
+        await Promise.all(responses.map((response) => response.arrayBuffer()));
+        console.log(`PASS backend, frontend, and AI mock are ready (attempt ${attempt})`);
+        process.exit(0);
+      } catch (error) {
+        if (attempt === maxAttempts) {
+          throw error;
+        }
+        if (attempt === 1 || attempt % 5 === 0) {
+          console.log(`Waiting for services (attempt ${attempt}/${maxAttempts})`);
+        }
+        await sleep(2000);
+      }
+    }
+  playwright.config.ts: |
+    import { defineConfig } from "@playwright/test";
+
+    export default defineConfig({
+      testDir: "./browser",
+      outputDir: "/tmp/test-results",
+      fullyParallel: false,
+      workers: 1,
+      retries: 0,
+      timeout: 45_000,
+      reporter: "line",
+      use: {
+        baseURL: process.env.APP_BASE_URL ?? "http://127.0.0.1:8080",
+        headless: true,
+        viewport: { width: 1280, height: 900 },
+      },
+      expect: { timeout: 10_000 },
+    });
+---
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -6,6 +74,7 @@ metadata:
     app.kubernetes.io/name: home-app-e2e
     app.kubernetes.io/component: e2e-runner
 spec:
+  activeDeadlineSeconds: 300
   backoffLimit: 0
   template:
     metadata:
@@ -14,18 +83,35 @@ spec:
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
+      volumes:
+        - name: wait-script
+          configMap:
+            name: home-app-e2e-wait-script
       containers:
         - name: runner
           image: ghcr.io/stavbensimchon/home-app/e2e-runner:rc1@sha256:3c16da293ce92fdbd4da6222ea762703502fef1ad57ef78c297577ca10f4a25f
           imagePullPolicy: IfNotPresent
-          command: ["npm", "run", "test:e2e"]
+          command: ["/bin/sh", "-c"]
+          args:
+            - node /tmp/wait-for-services.mjs && node api-smoke.mjs && npx playwright test --config=/home/pwuser/e2e/playwright.config.ts
           env:
             - name: API_BASE_URL
               value: http://home-app-e2e-backend:8000
             - name: APP_BASE_URL
               value: http://home-app-e2e-frontend:8080
+            - name: AI_MOCK_BASE_URL
+              value: http://e2e-ai-mock:8080
             - name: EXPECTED_AI_MODEL
               value: e2e-model
+          volumeMounts:
+            - name: wait-script
+              mountPath: /tmp/wait-for-services.mjs
+              subPath: wait-for-services.mjs
+              readOnly: true
+            - name: wait-script
+              mountPath: /home/pwuser/e2e/playwright.config.ts
+              subPath: playwright.config.ts
+              readOnly: true
           resources:
             requests:
               cpu: 100m
