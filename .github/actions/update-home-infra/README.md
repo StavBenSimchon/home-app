@@ -22,4 +22,4 @@ shellcheck .github/actions/update-home-infra/action.sh \
   .github/actions/update-home-infra/tests/action_test.sh
 ```
 
-Run `actionlint` on `action.yml` as well when available. This action is not yet wired into any publish workflow.
+Run `actionlint` on `action.yml` as well when available. Publish workflows consume this action; see the canonical [Delivery Flow](https://github.com/StavBenSimchon/home-platform-docs/blob/main/docs/delivery-flow.md) for the end-to-end process.
