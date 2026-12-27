@@ -16,7 +16,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: runner
-          image: ghcr.io/stavbensimchon/home-app/e2e-runner:rc1
+          image: ghcr.io/stavbensimchon/home-app/e2e-runner:rc1@sha256:3c16da293ce92fdbd4da6222ea762703502fef1ad57ef78c297577ca10f4a25f
           imagePullPolicy: IfNotPresent
           command: ["npm", "run", "test:e2e"]
           env:

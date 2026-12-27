@@ -18,7 +18,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: ai-mock
-          image: ghcr.io/stavbensimchon/home-app/e2e-ai-mock:rc1
+          image: ghcr.io/stavbensimchon/home-app/e2e-ai-mock:rc1@sha256:2429196adcc07e1e32a0fe6e7dddf9305de016f615180485785b493d751f0ed1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080

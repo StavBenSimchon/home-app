@@ -16,6 +16,8 @@ postgresql:
 
 backend:
   replicaCount: 1
+  image:
+    tag: rc1@sha256:a6d6b0319476395039d1cbb8d64462e73cfd6d83fffa2de951266b80689ff7db
   api_secret_name: home-app-e2e-ai
   env:
     APP_NAME: "Home App E2E"
@@ -29,6 +31,8 @@ backend:
 
 frontend:
   replicaCount: 1
+  image:
+    tag: rc1@sha256:45e19d46f24b1b71a341f65427e04f2bfe5debf85801e7e8f432e88aca460b14
 
 httproute:
   enabled: false
