@@ -58,39 +58,12 @@ jobs:
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-all-errors --retry-delay 1 \
             http://127.0.0.1:8000/
 
-      - name: Scan production image
-        run: |
-          mkdir -p artifacts
-          docker save --output artifacts/backend-image.tar home-app-backend:ci-prod
-          docker run --rm \
-            -v "$PWD/artifacts:/artifacts" \
-            -v home-app-trivy-cache:/root/.cache \
-            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-            image --input /artifacts/backend-image.tar \
-            --severity HIGH,CRITICAL \
-            --format json --output /artifacts/backend-trivy.json
-          # Report-only until the existing base-image findings are remediated.
-          # Add --exit-code 1 to the Trivy command after the security baseline is clean.
-
-      - name: Generate backend SBOM
-        run: |
-          mkdir -p artifacts
-          docker run --rm \
-            -v "$PWD/artifacts:/artifacts" \
-            -v home-app-trivy-cache:/root/.cache \
-            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-            image --input /artifacts/backend-image.tar \
-            --scanners vuln --format spdx-json --output /artifacts/backend.spdx.json
-
-      - name: Upload backend security reports
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - name: Scan production image and generate SBOM
+        uses: StavBenSimchon/github-actions/.github/actions/image-security@c357951050240b993f8edba969e114c98e01e3ee # v0.1.0
         with:
-          name: backend-security-reports
-          path: |
-            artifacts/backend.spdx.json
-            artifacts/backend-trivy.json
-          if-no-files-found: warn
+          image: home-app-backend:ci-prod
+          artifact-name: backend-security-reports
+          fail-on-findings: "false" # Report-only until the security baseline is remediated.
 
       - name: Clean up smoke container
         if: always()
@@ -128,39 +101,19 @@ jobs:
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-all-errors --retry-delay 1 \
             http://127.0.0.1:18080/
 
-      - name: Scan production image
-        run: |
-          mkdir -p artifacts
-          docker save --output artifacts/frontend-image.tar home-app-frontend:ci-prod
-          docker run --rm \
-            -v "$PWD/artifacts:/artifacts" \
-            -v home-app-trivy-cache:/root/.cache \
-            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-            image --input /artifacts/frontend-image.tar \
-            --severity HIGH,CRITICAL \
-            --format json --output /artifacts/frontend-trivy.json
-          # Report-only until the existing base-image findings are remediated.
-          # Add --exit-code 1 to the Trivy command after the security baseline is clean.
+      - name: Scan production image and generate SBOM
+        uses: StavBenSimchon/github-actions/.github/actions/image-security@c357951050240b993f8edba969e114c98e01e3ee # v0.1.0
+        with:
+          image: home-app-frontend:ci-prod
+          artifact-name: frontend-security-reports
+          fail-on-findings: "false" # Report-only until the security baseline is remediated.
 
-      - name: Generate frontend SBOM
-        run: |
-          mkdir -p artifacts
-          docker run --rm \
-            -v "$PWD/artifacts:/artifacts" \
-            -v home-app-trivy-cache:/root/.cache \
-            aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-            image --input /artifacts/frontend-image.tar \
-            --scanners vuln --format spdx-json --output /artifacts/frontend.spdx.json
-
-      - name: Upload frontend security reports
+      - name: Upload npm audit report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: frontend-security-reports
-          path: |
-            artifacts/frontend.spdx.json
-            artifacts/frontend-trivy.json
-            artifacts/npm-audit.json
+          name: frontend-npm-audit
+          path: artifacts/npm-audit.json
           if-no-files-found: warn
 
       - name: Clean up smoke container
@@ -196,8 +149,6 @@ jobs:
             ghcr.io/yannh/kubeconform@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
             -kubernetes-version 1.37.1 -strict -summary \
             -schema-location '.github/ci/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-            -schema-location 'https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json' \
-            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
             artifacts/rendered.yaml
 
       - name: Upload rendered chart
