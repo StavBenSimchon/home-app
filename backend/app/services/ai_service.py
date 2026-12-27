@@ -71,14 +71,14 @@ If finalizing: return ONLY valid JSON with the FULL updated plan using this sche
 
 Rules:
 - day_of_week: 0=Mon..6=Sun. Null + frequency_hint for flexible days.
-- replace_mode: "future_only" (default) or "full". Use "full" ONLY when the user explicitly wants to "start fresh", "start over", "replace everything", "new plan from scratch", or "start from week 1". Use "future_only" for any adjustment, tweak, swap, add/remove exercise, change schedule, etc.
+- replace_mode: "future_only" (default) or "full". Use "full" ONLY when the user explicitly wants to "start fresh", "start over", "replace everything", "new plan from scratch", or "start from week 1". Use "future_only" for any adjustment, tweak, swap, add/remove exercise, change schedule, etc. Workout history is stored separately from calendar entries.
 - CRITICAL: If a day has multiple activities (e.g. lifting AND daily walking, or HIIT AND walking), emit EACH activity as its own separate entry in the 'plan' array with the same week_number and day_of_week.
 - Every STRENGTH workout MUST include the "exercises" array (name, sets, reps..reps_max, weight, rir_target).
 - For walking, cardio, or recovery: emit separate entries with duration_minutes and exercises: [].
 - CRITICAL: You MUST emit the COMPLETE plan for ALL weeks from week 1 through duration_weeks. Do NOT skip any weeks. Every week must have the same weekly structure (all 7 days with their activities). The plan array must contain entries for EVERY week.
 - Set 'duration_weeks': 12 in the goal object (or user's stated duration).
 - replace_mode "future_only": past calendar entries are preserved. Only include future changes.
-- replace_mode "full": ALL unstarted entries can change (including past weeks). Set start_date to the new program start. Preserve only entries with logged sessions.
+- replace_mode "full": replace the ENTIRE calendar (including past weeks) when the user explicitly restarts. Set start_date to the new program start. Logged workout sessions are preserved independently and are not calendar entries.
 - Do NOT include "Post-Workout Stretch" or similar stretch entries unless explicitly requested.
 """
 
@@ -619,6 +619,7 @@ async def coach_finalize(user_message: str, context: dict, history: list[dict]) 
         "Set 'duration_weeks': 12 in the goal object (or user's stated duration).\n"
         "Set 'replace_mode' to 'full' ONLY if the user explicitly wants to start fresh, start over, replace everything, "
         "or start from week 1. Otherwise set 'replace_mode' to 'future_only' — past calendar entries will be preserved.\n"
+        "A full restart replaces the whole calendar; logged workout history is stored separately and remains intact.\n"
         "If a day contains multiple activities (e.g. lifting workout AND daily walking, or HIIT AND walking), "
         "emit EACH activity as its own separate object in the 'plan' array with the corresponding week_number and day_of_week.\n"
         "Never hide activities in notes or combine them into a single string.\n"
@@ -646,11 +647,12 @@ async def update_goal_with_plan(ai_output: dict, session, goal_id, raw_json: dic
     goal_data = ai_output["goal"]
     target_weeks = _determine_target_weeks(goal_data, goal)
     plan_entries = _parse_plan_items(_fill_missing_weeks(ai_output.get("plan", []), target_weeks=target_weeks))
+    summary = plan_summary(plan_entries)
 
-    # Finalize is a future-program operation, never a history rewrite. The old
-    # implementation deleted every PlanEntry, which cascaded into exercises,
-    # workout sessions, and set logs. Classify existing rows before changing
-    # any goal dates so historical dates remain stable.
+    # Normal finalize preserves past calendar rows. An explicit full restart
+    # replaces every calendar row, while ON DELETE SET NULL keeps workout
+    # sessions and their logs as independent history. Classify existing rows
+    # before changing goal dates so historical dates remain stable.
     existing_result = await session.execute(
         select(PlanEntry)
         .options(selectinload(PlanEntry.exercises))
@@ -684,10 +686,10 @@ async def update_goal_with_plan(ai_output: dict, session, goal_id, raw_json: dic
         has_session = entry.id in entry_ids_with_sessions
         is_logged = entry.completed or has_session or any(ex.completed for ex in entry.exercises)
 
-        if is_logged:
-            is_history = True  # Logged workouts are always preserved
-        elif full_replace:
-            is_history = False  # Full replace: unstarted past entries can change
+        if full_replace:
+            is_history = False  # Explicit restart replaces the entire calendar
+        elif is_logged:
+            is_history = True  # Normal finalize preserves logged calendar rows
         elif entry_date and entry_date < today:
             is_history = True  # future_only mode: preserve past entries
         else:
@@ -803,5 +805,6 @@ async def update_goal_with_plan(ai_output: dict, session, goal_id, raw_json: dic
             "target_date": str(goal.target_date) if goal.target_date else None,
         },
         "entries": entries,
+        "summary": summary,
         "history_preserved": len(preserved_entries),
     }

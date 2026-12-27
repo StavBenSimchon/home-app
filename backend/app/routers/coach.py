@@ -1,8 +1,10 @@
 import traceback
 import uuid
+from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -13,7 +15,13 @@ from app.models.goal import Goal
 from app.models.plan import PlanEntry
 from app.models.session import WorkoutExerciseLog, WorkoutSession
 from app.models.weight import WeightEntry
-from app.services.ai_service import coach_finalize, coach_reply, plan_summary
+from app.services.ai_service import (
+    _determine_target_weeks,
+    coach_finalize,
+    coach_reply,
+    normalize_start_date,
+    plan_summary,
+)
 
 router = APIRouter(prefix="/coach", tags=["coach"])
 
@@ -21,7 +29,9 @@ router = APIRouter(prefix="/coach", tags=["coach"])
 class CoachChatRequest(BaseModel):
     goal_id: str | None = None
     message: str
-    history: list[dict] = []
+    history: list[dict] = Field(default_factory=list)
+    replace_mode: Literal["future_only", "full"] | None = None
+    restart: bool = False
 
 
 def _default_goal_query():
@@ -209,10 +219,23 @@ async def finalize(payload: CoachChatRequest, session: AsyncSession = Depends(ge
         if not ai_output.get("plan"):
             raise HTTPException(status_code=502, detail="AI returned an empty plan. Try Finalize again.")
 
-        summary = plan_summary(ai_output["plan"])
+        # The selected UI mode is authoritative; never rely on the model to
+        # infer permission to rewrite past calendar entries from chat prose.
+        if payload.restart:
+            start_date = normalize_start_date(date.today())
+            duration_weeks = _determine_target_weeks(ai_output["goal"], goal)
+            ai_output["replace_mode"] = "full"
+            ai_output["goal"]["start_date"] = start_date.isoformat()
+            ai_output["goal"]["target_date"] = (
+                start_date + timedelta(weeks=duration_weeks) - timedelta(days=1)
+            ).isoformat()
+        elif payload.replace_mode is not None:
+            ai_output["replace_mode"] = payload.replace_mode
+
         from app.services.ai_service import update_goal_with_plan
         result = await update_goal_with_plan(ai_output, session, goal.id, raw_json=ai_output)
         await session.commit()
+        summary = result.get("summary") or plan_summary(ai_output["plan"])
         return {"type": "finalized", "summary": summary, **result}
     except HTTPException:
         raise

@@ -8,10 +8,71 @@ interface Props {
 }
 
 export default function AICoach({ goal, onPlanUpdated }: Props) {
-  // If no goal yet: onboarding intake
-  if (!goal) return <Onboarding onComplete={onPlanUpdated} />;
-  // If goal: coach that refines with data + insights
-  return <CoachChat goal={goal} onPlanUpdated={onPlanUpdated} />;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.5rem" }}>
+        <button onClick={() => setSettingsOpen(open => !open)} style={s.btnSmall}
+          aria-expanded={settingsOpen}>
+          ⚙️ Settings
+        </button>
+      </div>
+      {settingsOpen && <AISettingsPanel />}
+      {goal
+        ? <CoachChat goal={goal} onPlanUpdated={onPlanUpdated} />
+        : <Onboarding onComplete={onPlanUpdated} />}
+    </div>
+  );
+}
+
+function AISettingsPanel() {
+  const [model, setModel] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.getAISettings()
+      .then(settings => { if (active) setModel(settings.model); })
+      .catch(e => { if (active) setStatus({ ok: false, text: e instanceof Error ? e.message : String(e) }); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function save() {
+    if (!model.trim() || saving) return;
+    setSaving(true);
+    setStatus(null);
+    try {
+      const saved = await api.updateAISettings(model.trim());
+      setModel(saved.model);
+      setStatus({ ok: true, text: "Model saved. New AI requests will use it." });
+    } catch (e) {
+      setStatus({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div style={{ ...s.card, marginBottom: "0.6rem" }}>
+      <label style={s.label} htmlFor="openrouter-model">OpenRouter model</label>
+      <input id="openrouter-model" value={model} disabled={loading || saving}
+        onChange={e => setModel(e.target.value)}
+        placeholder="mistralai/mistral-5-flash"
+        style={{ ...s.input, fontFamily: "monospace" }} />
+      <p style={{ fontSize: "0.75rem", color: "var(--text-muted)", lineHeight: 1.5, marginBottom: "0.6rem" }}>
+        Enter a full model ID, for example <code>mistralai/mistral-5-flash</code> or <code>qwen/qwen4-max</code>.
+        The AI_MODEL environment variable is the default; this saved value overrides it.
+      </p>
+      <button onClick={save} disabled={loading || saving || !model.trim()} style={s.btnPrimary}>
+        {saving ? "Saving…" : "Save model"}
+      </button>
+      {status && <p role="status" style={{ color: status.ok ? "#22c55e" : "#ef4444", fontSize: "0.8rem", marginBottom: 0 }}>{status.text}</p>}
+    </div>
+  );
 }
 
 function Onboarding({ onComplete }: { onComplete: () => void }) {
@@ -118,6 +179,7 @@ function CoachChat({ goal, onPlanUpdated }: { goal: Goal; onPlanUpdated: () => v
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -127,7 +189,7 @@ function CoachChat({ goal, onPlanUpdated }: { goal: Goal; onPlanUpdated: () => v
   }, [goal.id]);
 
   async function handleSend(text: string) {
-    if (!text.trim() || pending) return;
+    if (!text.trim() || pending || finalizing || clearing) return;
     setInput("");
     setStatus(null);
     const history = messages.slice(-12).map(m => ({ role: m.role, text: m.text }));
@@ -142,19 +204,51 @@ function CoachChat({ goal, onPlanUpdated }: { goal: Goal; onPlanUpdated: () => v
     setPending(false);
   }
 
-  async function handleFinalize() {
-    if (finalizing) return;
+  async function handleNewConversation() {
+    if (clearing || pending || finalizing) return;
+    if (!window.confirm("Discard this AI Coach conversation? Your goal, calendar, and workout history will not change.")) return;
+    setClearing(true);
+    setStatus(null);
+    try {
+      await api.coachClearHistory(goal.id);
+      setMessages([]);
+      setInput("");
+      setStatus({ ok: true, text: "Conversation cleared. Your next message starts fresh." });
+    } catch (e) {
+      setStatus({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  async function handleFinalize(restart = false) {
+    if (finalizing || pending || clearing) return;
+    if (restart && !window.confirm(
+      "Start fresh from Week 1? This replaces the entire calendar, including past entries. " +
+      "Logged workout history will be preserved."
+    )) return;
+
     const history = messages.slice(-12).map(m => ({ role: m.role, text: m.text }));
+    const message = restart
+      ? "Start a completely fresh plan from Week 1 today with the same goal. Replace the entire calendar, including past entries, and apply everything we discussed. Preserve logged workout history."
+      : "Apply everything we discussed. Preserve past calendar entries and only update current and future entries.";
     setFinalizing(true);
     setStatus(null);
     try {
-      await api.coachFinalize(goal.id, "Apply everything we discussed.", history as { role: string; text: string }[]);
-
-      const text = "Calendar updated.";
-
-
-      setStatus({ ok: true, text });
+      const result = await api.coachFinalize(goal.id, message, history, {
+        replaceMode: restart ? "full" : "future_only",
+        restart,
+      });
+      const weeks = result.summary?.weeks;
+      setStatus({
+        ok: true,
+        text: restart
+          ? `Fresh plan started at Week 1${weeks ? ` (${weeks} weeks scheduled)` : ""}. Workout history was preserved.`
+          : `Calendar updated${weeks ? ` (${weeks} weeks scheduled)` : ""}. Past entries were preserved.`,
+      });
       setMessages([]);
+      // The plan is already saved; a history-cleanup failure must not report
+      // that finalize itself failed.
       api.coachClearHistory(goal.id).catch(() => {});
       onPlanUpdated();
     } catch (e) {
@@ -174,13 +268,18 @@ function CoachChat({ goal, onPlanUpdated }: { goal: Goal; onPlanUpdated: () => v
         <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", marginBottom: "0.5rem" }}>
           <span style={{ fontSize: "1.1rem" }}>🧠</span>
           <span style={{ fontSize: "0.88rem", fontWeight: 600 }}>AI Coach</span>
+          <button onClick={handleNewConversation} disabled={clearing || pending || finalizing}
+            style={{ ...s.btnSmall, marginLeft: "auto" }}>
+            {clearing ? "Clearing…" : "New conversation"}
+          </button>
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: "0.4rem", marginBottom: "0.6rem" }}>
           {messages.length === 0 && (
             <div style={{ background: "var(--bg)", borderRadius: 8, padding: "0.75rem", fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.6 }}>
               I'm your coach — I can see your workouts, measurements and schedule. Tell me what to change, then press
-              <strong style={{ color: "var(--text)" }}> Finalize plan </strong> and I'll rewrite your calendar.
+              <strong style={{ color: "var(--text)" }}> Finalize plan </strong> to update current and future entries,
+              or choose <strong style={{ color: "var(--text)" }}> Start fresh</strong> to replace the whole calendar from Week 1.
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.5rem" }}>
                 {["Make workouts shorter", "Replace bench press", "I can only train 3x/week", "Add another walk", "No cable machine anymore"].map(t => (
                   <button key={t} onClick={() => handleSend(t)} style={{ ...s.btnSmall, fontSize: "0.72rem" }}>{t}</button>
@@ -211,8 +310,8 @@ function CoachChat({ goal, onPlanUpdated }: { goal: Goal; onPlanUpdated: () => v
           <input value={input} onChange={e => setInput(e.target.value)} placeholder="Tell your coach what to change…"
             style={{ ...s.input, marginTop: 0 }}
             onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleSend(input); } }} />
-          <button onClick={() => handleSend(input)} disabled={!input.trim() || pending}
-            style={{ ...s.btnPrimary, opacity: !input.trim() || pending ? 0.6 : 1 }}>Send</button>
+          <button onClick={() => handleSend(input)} disabled={!input.trim() || pending || finalizing || clearing}
+            style={{ ...s.btnPrimary, opacity: !input.trim() || pending || finalizing || clearing ? 0.6 : 1 }}>Send</button>
         </div>
       </div>
 
@@ -226,13 +325,17 @@ function CoachChat({ goal, onPlanUpdated }: { goal: Goal; onPlanUpdated: () => v
         </div>
       )}
 
-      <button onClick={handleFinalize} disabled={finalizing || pending}
+      <button onClick={() => handleFinalize(false)} disabled={finalizing || pending || clearing}
         style={{
           ...s.btnPrimary, width: "100%", padding: "0.75rem", fontSize: "0.95rem",
           display: "flex", alignItems: "center", justifyContent: "center", gap: "0.4rem",
-          opacity: finalizing || pending ? 0.65 : 1,
+          opacity: finalizing || pending || clearing ? 0.65 : 1,
         }}>
-        {finalizing ? <>{SPINNER} Finalizing…</> : "Finalize plan → update calendar"}
+        {finalizing ? <>{SPINNER} Finalizing…</> : "Finalize plan → update future calendar"}
+      </button>
+      <button onClick={() => handleFinalize(true)} disabled={finalizing || pending || clearing}
+        style={{ ...s.btnSecondary, width: "100%", marginTop: "0.45rem", padding: "0.6rem" }}>
+        Start fresh from Week 1 → replace entire calendar
       </button>
     </div>
   );

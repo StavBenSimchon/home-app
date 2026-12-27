@@ -4,13 +4,19 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.database import init_db
+from app.database import async_session_factory, init_db
+from app.models.settings import AppSetting
 from app.routers import api_router
+from app.routers.settings import AI_MODEL_SETTING_KEY
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    async with async_session_factory() as session:
+        saved_model = await session.get(AppSetting, AI_MODEL_SETTING_KEY)
+        if saved_model is not None:
+            settings.ai_model = saved_model.value
     yield
 
 

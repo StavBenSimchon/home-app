@@ -39,7 +39,8 @@ backend:
     APP_NAME: "Home App"
     DEBUG: "true"
     AI_API_KEY: ""
-    AI_MODEL: "deepseek-v4-flash-free"
+    # Default model; AI Coach Settings can persist a different override.
+    AI_MODEL: "mistralai/mistral-5-flash"
     AI_BASE_URL: "https://openrouter.ai/api/v1"
     # -- Kill a stuck Scribd download after this many minutes
     SCRIBD_JOB_TIMEOUT_MINUTES: "30"

@@ -357,8 +357,10 @@ async def test_finalize_future_only_preserves_past_entries(client: AsyncClient, 
 
     from app.services.ai_service import update_goal_with_plan
 
-    goal_id = (await client.post("/goals/", json={"title": "Test"})).json()["id"]
-    # Past entry (week 1, day 0 = Monday of start week, before today)
+    goal_id = (await client.post("/goals/", json={
+        "title": "Test", "start_date": (date.today() - timedelta(days=14)).isoformat(),
+    })).json()["id"]
+    # Week 1 is explicitly in the past; week 3 is explicitly in the future.
     past = (await client.post(f"/goals/{goal_id}/plans/", json={
         "goal_id": goal_id, "week_number": 1, "day_of_week": 0, "activity": "Past Workout",
     })).json()
@@ -379,7 +381,7 @@ async def test_finalize_future_only_preserves_past_entries(client: AsyncClient, 
     plan = (await client.get(f"/goals/{goal_id}/plans/")).json()
     activities = [e["activity"] for e in plan]
     assert "Past Workout" in activities  # past entry preserved
-    assert "Old Future Workout" not in activities or "Future Workout" not in activities
+    assert "Future Workout" not in activities
     assert "New Future Workout" in activities  # future entry replaced
     assert result["history_preserved"] >= 1  # at least the past entry
 
@@ -410,6 +412,61 @@ async def test_finalize_full_replace_changes_past_entries(client: AsyncClient, s
     activities = [e["activity"] for e in plan]
     assert "Old Past Workout" not in activities  # past entry replaced
     assert "Fresh Start Workout" in activities  # new entry created
+
+
+@pytest.mark.asyncio
+async def test_finalize_full_restart_replaces_calendar_but_preserves_workout_history(client: AsyncClient, session):
+    """A fresh start replaces logged calendar rows without deleting their history."""
+    import uuid as _uuid
+
+    from app.models.session import WorkoutSession
+    from app.services.ai_service import update_goal_with_plan
+
+    goal_id, entry_id, ex_id, session_id = await _mk_goal_with_session(client)
+    await client.post(
+        f"/goals/{goal_id}/sessions/{session_id}/exercises/{ex_id}/finish",
+        json={"sets": [{"exercise_id": ex_id, "set_number": 1, "weight": 80, "reps": 10, "rir": 2}]},
+    )
+    output = {
+        "goal": {"title": "Fresh goal", "duration_weeks": 1},
+        "replace_mode": "full",
+        "plan": [
+            {"week_number": 1, "day_of_week": 0, "activity": "Fresh Week 1", "exercises": []},
+        ],
+    }
+
+    result = await update_goal_with_plan(output, session, _uuid.UUID(goal_id), raw_json=output)
+
+    assert (await client.get(f"/goals/{goal_id}/plans/{entry_id}")).status_code == 404
+    plan = (await client.get(f"/goals/{goal_id}/plans/")).json()
+    assert [entry["activity"] for entry in plan] == ["Fresh Week 1"]
+    assert result["summary"] == {"weeks": 1, "activities": 1, "exercises": 0}
+
+    history = (await client.get(f"/goals/{goal_id}/sessions/log")).json()
+    assert len(history) == 1
+    assert history[0]["exercise_name"] == "Bench Press"
+    assert history[0]["sets"][0]["weight"] == 80
+    workout_session = await session.get(WorkoutSession, _uuid.UUID(session_id))
+    await session.refresh(workout_session)
+    assert workout_session.plan_entry_id is None
+
+
+@pytest.mark.asyncio
+async def test_plan_summary_counts_weeks_expanded_from_template(client: AsyncClient, session):
+    import uuid as _uuid
+
+    from app.services.ai_service import update_goal_with_plan
+
+    goal_id = (await client.post("/goals/", json={"title": "Test"})).json()["id"]
+    output = {
+        "goal": {"title": "Test", "duration_weeks": 3},
+        "replace_mode": "full",
+        "plan": [{"week_number": 1, "day_of_week": 0, "activity": "Workout", "exercises": []}],
+    }
+    result = await update_goal_with_plan(output, session, _uuid.UUID(goal_id), raw_json=output)
+
+    assert result["summary"]["weeks"] == 3
+    assert result["summary"]["activities"] == 3
 
 
 @pytest.mark.asyncio

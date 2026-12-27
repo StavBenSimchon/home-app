@@ -162,6 +162,15 @@ export interface CoachResponse {
   message: string;
 }
 
+export interface AISettings {
+  model: string;
+}
+
+export interface FinalizeOptions {
+  replaceMode?: "future_only" | "full";
+  restart?: boolean;
+}
+
 export interface PlanSummary {
   weeks: number;
   activities: number;
@@ -319,6 +328,9 @@ export const api = {
     }),
 
   // AI
+  getAISettings: () => request<AISettings>("/settings/ai"),
+  updateAISettings: (model: string) =>
+    request<AISettings>("/settings/ai", { method: "PUT", body: JSON.stringify({ model }) }),
   generateQuestions: (prompt: string) =>
     request<{ questions: string[] }>("/ai/questions", {
       method: "POST", body: JSON.stringify({ prompt }),
@@ -372,10 +384,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ goal_id: goalId, message, history: history ?? [] }),
     }),
-  coachFinalize: (goalId: string | null, message: string, history?: { role: string; text: string }[]) =>
+  coachFinalize: (goalId: string | null, message: string, history?: { role: string; text: string }[], options?: FinalizeOptions) =>
     request<{ type: string; summary?: PlanSummary; goal?: Goal; entries?: PlanEntry[] }>("/coach/finalize", {
       method: "POST",
-      body: JSON.stringify({ goal_id: goalId, message, history: history ?? [] }),
+      body: JSON.stringify({
+        goal_id: goalId,
+        message,
+        history: history ?? [],
+        replace_mode: options?.replaceMode,
+        restart: options?.restart ?? false,
+      }),
     }),
   coachHistory: (goalId: string) =>
     request<{ role: string; text: string; created_at: string }[]>(`/coach/history?goal_id=${goalId}`),

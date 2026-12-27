@@ -52,6 +52,8 @@ describe("Progress body metrics graph", () => {
     });
 
     const { container } = render(<Progress goal={goal} />);
+    // Use the explicit full range so fixed fixtures do not expire as time passes.
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
 
     await waitFor(() => expect(container.querySelectorAll("polyline")).toHaveLength(3));
 

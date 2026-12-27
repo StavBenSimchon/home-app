@@ -62,11 +62,40 @@ async def init_db():
         await conn.execute(text("""
             CREATE TABLE IF NOT EXISTS workout_sessions (
                 id UUID PRIMARY KEY,
-                plan_entry_id UUID NOT NULL REFERENCES plan_entries(id) ON DELETE CASCADE,
+                plan_entry_id UUID REFERENCES plan_entries(id) ON DELETE SET NULL,
                 performed_at DATE NOT NULL,
                 duration_minutes INTEGER,
                 status VARCHAR(20) NOT NULL DEFAULT 'in_progress',
                 created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+            )
+        """))
+        # Calendar rows may be replaced without deleting independent workout history.
+        await conn.execute(text("ALTER TABLE workout_sessions ALTER COLUMN plan_entry_id DROP NOT NULL"))
+        await conn.execute(text("""
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'workout_sessions_plan_entry_id_fkey'
+                      AND confdeltype <> 'n'
+                ) THEN
+                    ALTER TABLE workout_sessions DROP CONSTRAINT workout_sessions_plan_entry_id_fkey;
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'workout_sessions_plan_entry_id_fkey'
+                ) THEN
+                    ALTER TABLE workout_sessions
+                        ADD CONSTRAINT workout_sessions_plan_entry_id_fkey
+                        FOREIGN KEY (plan_entry_id) REFERENCES plan_entries(id) ON DELETE SET NULL;
+                END IF;
+            END $$;
+        """))
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key VARCHAR(100) PRIMARY KEY,
+                value TEXT NOT NULL,
                 updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
             )
         """))
