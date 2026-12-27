@@ -1,0 +1,80 @@
+name: E2E Static Validation
+
+on:
+  pull_request:
+    paths:
+      - "e2e/**"
+      - "helm/**"
+      - ".github/workflows/e2e-static.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mock:
+    name: mock-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run AI mock unit tests
+        run: |
+          docker run --rm \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "$PWD/e2e:/src/e2e:ro" -w /src/e2e/mock-ai \
+            python:3.12.12-slim-bookworm@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c \
+            python -m unittest discover -s tests -v
+
+  images:
+    name: e2e-images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: Build AI mock image
+        run: docker buildx build --load --tag home-app-e2e-ai-mock:ci ./e2e/mock-ai
+
+      - name: Build E2E runner image
+        run: docker buildx build --load --tag home-app-e2e-runner:ci ./e2e
+
+      - name: Check API syntax and browser discovery
+        run: |
+          docker run --rm home-app-e2e-runner:ci npm run check:api
+          docker run --rm home-app-e2e-runner:ci npm run test:list
+
+  helm:
+    name: e2e-helm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Resolve dependencies and test Helm rendering
+        run: |
+          docker run --rm \
+            -v "$PWD:/src" -w /src \
+            --entrypoint /bin/sh \
+            alpine/helm@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba \
+            -c 'set -eu; if [ -f helm/Chart.lock ]; then helm dependency build helm; else helm dependency update helm; fi; sh e2e/tests/helm-httproute.sh /src/helm /src/e2e/k8s/preview-values.yaml'
+
+  manifests:
+    name: e2e-manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Validate preview manifests
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" -w /work \
+            ghcr.io/yannh/kubeconform@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
+            -kubernetes-version 1.37.1 -strict -summary \
+            -schema-location 'https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json' \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/b2fda0af6c83ddb67f0f3190d0170c5daac622e6/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            e2e/k8s/ai-key.yaml e2e/k8s/ai-mock.yaml e2e/k8s/e2e-runner.yaml
