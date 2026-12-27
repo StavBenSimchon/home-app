@@ -1,6 +1,8 @@
 name: Push Release Candidate
 
 on:
+  pull_request:
+    types: [labeled]
   workflow_dispatch:
     inputs:
       tag:
@@ -16,9 +18,10 @@ permissions:
 jobs:
   publish:
     name: publish-release-candidate
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.label.name == 'publish-rc' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ inputs.tag }}
+      TAG: ${{ inputs.tag || 'rc1' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
