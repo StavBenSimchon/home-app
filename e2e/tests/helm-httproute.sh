@@ -3,6 +3,7 @@ set -eu
 
 CHART=${1:-/src/helm}
 PREVIEW_VALUES=${2:-/src/e2e/k8s/preview-values.yaml}
+TEST_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 WORK=${TMPDIR:-/tmp}/home-app-helm-test-$$
 mkdir -p "$WORK"
 trap 'rm -rf "$WORK"' EXIT INT TERM
@@ -19,13 +20,21 @@ assert_kind() {
   grep -q "^kind: $kind$" "$file"
 }
 
-assert_no_ingress_kind() {
-  file=$1
-  if grep -Eq '^kind: (HTTPRoute|ProxySettingsPolicy)$' "$file"; then
-    echo "unexpected ingress resource in $file" >&2
+assert_private_preview() {
+  "$TEST_DIR/assert-private-preview.sh" "$1"
+}
+
+# Parsed-YAML fixtures cover field ordering, flow style, anchors, safe/unsafe
+# tags, duplicate keys, forbidden kinds, Service types, and embedded PVC usage.
+for fixture in "$TEST_DIR"/fixtures/private-*.yaml; do
+  assert_private_preview "$fixture"
+done
+for fixture in "$TEST_DIR"/fixtures/reject-*.yaml; do
+  if assert_private_preview "$fixture" >/dev/null 2>&1; then
+    echo "unsafe preview fixture was accepted: $fixture" >&2
     exit 1
   fi
-}
+done
 
 # No httproute.enabled override: the backward-compatible default is true.
 render default \
@@ -42,21 +51,20 @@ render enabled \
 assert_kind "$WORK/enabled.yaml" HTTPRoute
 assert_kind "$WORK/enabled.yaml" ProxySettingsPolicy
 
-# Disabled renders neither resource, even with a timeout and no parentRef.
+# Disabled renders neither route resource and remains private with no PVCs.
 render disabled \
   --set httproute.enabled=false \
   --set httproute.parentRef.name= \
-  --set httproute.backendTimeout=180s
-assert_no_ingress_kind "$WORK/disabled.yaml"
+  --set httproute.backendTimeout=180s \
+  --set postgresql.primary.persistence.enabled=false \
+  --set backend.persistence.enabled=false
+assert_private_preview "$WORK/disabled.yaml"
 
-# The supplied preview must be private and must not request persistent volumes.
+# The supplied preview rejects public ingress/gateway resources, non-ClusterIP
+# Services, and persistent volume claims.
 if [ -f "$PREVIEW_VALUES" ]; then
   render preview -f "$PREVIEW_VALUES"
-  assert_no_ingress_kind "$WORK/preview.yaml"
-  if grep -q '^kind: PersistentVolumeClaim$' "$WORK/preview.yaml"; then
-    echo "unexpected PersistentVolumeClaim in preview render" >&2
-    exit 1
-  fi
+  assert_private_preview "$WORK/preview.yaml"
 fi
 
-echo "Helm HTTPRoute default/enabled/disabled and preview render assertions passed"
+echo "Helm route defaults and private-preview safety fixture/render assertions passed"

@@ -17,6 +17,8 @@ postgresql:
 
 httproute:
   hostname: ci.example.com
+  # Synthetic nonempty timeout ensures ProxySettingsPolicy is rendered and validated.
+  backendTimeout: "180s"
   parentRef:
     name: ci-gateway
     namespace: ci-system
