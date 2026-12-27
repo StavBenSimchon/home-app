@@ -1,0 +1,122 @@
+name: Live E2E (DISABLED TEMPLATE)
+
+# DISABLED: GitHub does not recognize the .yml.disabled suffix as a workflow.
+# Before renaming this file to e2e-live.yml, a human must complete ALL of these
+# external prerequisites:
+#   1. Provision a dedicated linux/home-app-e2e self-hosted runner and configure
+#      the home-app-e2e-preview GitHub environment with required reviewers.
+#   2. Externally review least-privilege, preview-namespace-only RBAC. Do not use
+#      cluster-admin or a production kubeconfig. Store a temporary kubeconfig in
+#      HOME_APP_E2E_PREVIEW_KUBECONFIG with current-context home-app-e2e-preview.
+#   3. Establish and run an EXTERNAL stale-namespace cleanup process for expired
+#      home-app-e2e-* namespaces. Verify the e2e_run_token owner label before
+#      deletion. This template only removes its own namespace and deliberately
+#      does not delete stale or pre-existing namespaces.
+#   4. Install Bash, Git, kubectl, Helm, mikefarah yq, and Python 3 with PyYAML.
+#   5. Confirm that candidate images are disposable, synthetic, digest-pinned,
+#      and that the source_ref contains only the reviewed chart/E2E assets.
+# No credential, production values, ingress, or cluster-admin setup belongs here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Full lowercase commit SHA containing the exact chart and E2E source"
+        required: true
+        type: string
+      candidate_tag:
+        description: "Disposable rc... image tag (for example rc1); latest/production are forbidden"
+        required: true
+        type: string
+      backend_digest:
+        description: "Exact backend image digest: sha256 followed by 64 lowercase hex characters"
+        required: true
+        type: string
+      frontend_digest:
+        description: "Exact frontend image digest: sha256 followed by 64 lowercase hex characters"
+        required: true
+        type: string
+      ai_mock_digest:
+        description: "Exact synthetic AI-mock image digest: sha256 followed by 64 lowercase hex characters"
+        required: true
+        type: string
+      runner_digest:
+        description: "Exact E2E-runner image digest: sha256 followed by 64 lowercase hex characters"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: home-app-live-e2e
+  cancel-in-progress: false
+
+jobs:
+  live:
+    name: approved-disposable-preview
+    runs-on: [self-hosted, linux, home-app-e2e]
+    environment:
+      name: home-app-e2e-preview
+    steps:
+      - name: Check out the exact reviewed source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - name: Prepare a temporary preview-only kubeconfig
+        env:
+          PREVIEW_KUBECONFIG: ${{ secrets.HOME_APP_E2E_PREVIEW_KUBECONFIG }}
+        run: |
+          set -euo pipefail
+          run_root="${RUNNER_TEMP:?}/home-app-e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          [[ ! -e "$run_root" ]] || { echo "temporary run path already exists" >&2; exit 1; }
+          umask 077
+          mkdir -p "$run_root"
+          {
+            printf 'RUN_ROOT=%s\n' "$run_root"
+            printf 'KUBECONFIG=%s/kubeconfig\n' "$run_root"
+            printf 'EVIDENCE_DIR=%s/evidence\n' "$run_root"
+          } >>"$GITHUB_ENV"
+          [[ -n "$PREVIEW_KUBECONFIG" ]] || { echo "preview kubeconfig secret is required" >&2; exit 1; }
+          printf '%s\n' "$PREVIEW_KUBECONFIG" >"$run_root/kubeconfig"
+          chmod 600 "$run_root/kubeconfig"
+
+      - name: Run digest-pinned private E2E
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          BACKEND_DIGEST: ${{ inputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ inputs.frontend_digest }}
+          AI_MOCK_DIGEST: ${{ inputs.ai_mock_digest }}
+          RUNNER_DIGEST: ${{ inputs.runner_digest }}
+        run: bash e2e/run-live.sh
+
+      - name: Upload live E2E evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: live-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Retry namespace cleanup and remove temporary files
+        if: always()
+        run: |
+          set +e
+          status=0
+          if [[ -f e2e/run-live.sh && -n "${EVIDENCE_DIR:-}" ]]; then
+            bash e2e/run-live.sh --cleanup-only || status=$?
+          fi
+          if [[ -n "${KUBECONFIG:-}" ]]; then
+            rm -f -- "$KUBECONFIG" || status=$?
+          fi
+          case "${RUN_ROOT:-}" in
+            "") ;;
+            "${RUNNER_TEMP:?}/home-app-e2e-"*) rm -rf -- "$RUN_ROOT" || status=$? ;;
+            *) echo "refusing to remove an unexpected RUN_ROOT" >&2; status=1 ;;
+          esac
+          exit "$status"

@@ -6,6 +6,8 @@ on:
       - "e2e/**"
       - "helm/**"
       - ".github/workflows/e2e-static.yml"
+      - ".github/workflows/e2e-live.yml.disabled"
+      - ".github/ci/**"
   workflow_dispatch:
 
 permissions:
@@ -49,6 +51,20 @@ jobs:
           docker run --rm home-app-e2e-runner:ci npm run check:api
           docker run --rm home-app-e2e-runner:ci npm run test:list
 
+  live-script:
+    name: live-script-mocks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Run live-script safety tests with mocked cluster tools
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" -w /work \
+            --entrypoint /bin/sh \
+            alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc \
+            -c 'set -eu; apk add --no-cache bash python3 py3-yaml >/dev/null; bash e2e/tests/run-live-test.sh'
+
   helm:
     name: e2e-helm
     runs-on: ubuntu-latest
@@ -61,7 +77,7 @@ jobs:
             -v "$PWD:/src" -w /src \
             --entrypoint /bin/sh \
             alpine/helm@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba \
-            -c 'set -eu; if [ -f helm/Chart.lock ]; then helm dependency build helm; else helm dependency update helm; fi; sh e2e/tests/helm-httproute.sh /src/helm /src/e2e/k8s/preview-values.yaml'
+            -c 'set -eu; apk add --no-cache python3 py3-yaml >/dev/null; if [ -f helm/Chart.lock ]; then helm dependency build helm; else helm dependency update helm; fi; sh e2e/tests/helm-httproute.sh /src/helm /src/e2e/k8s/preview-values.yaml'
 
   manifests:
     name: e2e-manifests

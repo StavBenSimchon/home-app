@@ -22,4 +22,4 @@ shellcheck .github/actions/update-home-infra/action.sh \
   .github/actions/update-home-infra/tests/action_test.sh
 ```
 
-Run `actionlint` on `action.yml` as well when available. Publish workflows consume this action; see the canonical [Delivery Flow](https://github.com/StavBenSimchon/home-platform-docs/blob/main/docs/delivery-flow.md) for the end-to-end process.
+The `automation-scripts` job in `.github/workflows/ci.yml` runs these tests and ShellCheck in containers, and runs actionlint on the changed workflows. Do not pass this composite `action.yml` directly to actionlint; it treats that file as a workflow rather than a composite action. Publish workflows consume this action; see the canonical [Delivery Flow](https://github.com/StavBenSimchon/home-platform-docs/blob/main/docs/delivery-flow.md) for the end-to-end process.
