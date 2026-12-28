@@ -17,15 +17,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
 
       - name: Resolve locked chart dependencies
         run: helm dependency build helm
 
       - name: Package and push chart
-        uses: StavBenSimchon/github-actions/.github/actions/publish-helm@main
+        uses: StavBenSimchon/github-actions/.github/actions/publish-helm@b87363466eef181db990b8bc27db1759a006d894 # v0.1.0-4-gb873634
         with:
           token: ${{ github.token }}
           chart-dir: helm
@@ -37,7 +37,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Extract chart version
         id: chart
@@ -45,7 +45,7 @@ jobs:
 
       - name: Mint home-infra token
         id: app-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           # CI_APP_ID works as a repo variable or secret
           app-id: ${{ vars.CI_APP_ID || secrets.CI_APP_ID }}
