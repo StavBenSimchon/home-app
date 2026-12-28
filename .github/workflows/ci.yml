@@ -177,6 +177,14 @@ jobs:
             alpine/helm@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba \
             -c 'set -eu; helm lint helm -f .github/ci/helm-values.yaml; helm template ci helm --namespace ci -f .github/ci/helm-values.yaml > artifacts/rendered.yaml'
 
+      - name: Test opt-in tracing configuration
+        run: |
+          docker run --rm \
+            -v "$PWD:/work" -w /work \
+            --entrypoint /bin/sh \
+            alpine/helm@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba \
+            -c '/bin/sh helm/tests/tracing_test.sh'
+
       - name: Validate rendered Kubernetes manifests
         run: |
           docker run --rm \

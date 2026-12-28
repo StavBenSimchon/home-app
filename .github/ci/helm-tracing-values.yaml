@@ -1,0 +1,9 @@
+# Synthetic render-only values; no collector is contacted by chart tests.
+backend:
+  tracing:
+    enabled: true
+    serviceName: home-app-backend
+    tracesExporter: otlp
+    protocol: grpc
+    endpoint: http://victoria-traces-collector.monitoring.svc.cluster.local:4317
+    sampler: parentbased_always_on

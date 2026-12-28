@@ -1,12 +1,24 @@
+import { context } from "@opentelemetry/api";
+import { W3CTraceContextPropagator } from "@opentelemetry/core";
+
 const BASE = "/api";
+const propagator = new W3CTraceContextPropagator();
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const headers = new Headers(options?.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+
+  // Inject only the active context supplied by browser instrumentation. This
+  // package deliberately has no browser SDK/exporter and creates no spans.
+  headers.delete("traceparent");
+  headers.delete("tracestate");
+  propagator.inject(context.active(), headers, {
+    set: (carrier, key, value) => carrier.set(key, value),
+  });
+
   let res: Response;
   try {
-    res = await fetch(`${BASE}${url}`, {
-      headers: { "Content-Type": "application/json", ...options?.headers },
-      ...options,
-    });
+    res = await fetch(`${BASE}${url}`, { ...options, headers });
   } catch (err: unknown) {
     if (err instanceof TypeError && String(err.message).toLowerCase().includes("fetch")) {
       throw new Error("Network request timed out or was interrupted. Please retry.");
