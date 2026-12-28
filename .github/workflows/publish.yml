@@ -40,20 +40,36 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Extract short SHA
         id: sha
         run: echo "short=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
 
+      - name: Log in to GHCR
+        run: printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and push backend
-        uses: StavBenSimchon/github-actions/.github/actions/build-push-docker@b87363466eef181db990b8bc27db1759a006d894 # v0.1.0-4-gb873634
-        with:
-          token: ${{ github.token }}
-          image-name: home-app/backend
-          dockerfile: backend/Dockerfile
-          context: backend
-          target: prod
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/stavbensimchon/home-app/backend"
+          SHORT="${{ steps.sha.outputs.short }}"
           # bare short SHA stays as a tag for home-infra values compatibility
-          extra-tags: ${{ steps.sha.outputs.short }}
+          TAGS=(-t "${IMAGE}:sha-${SHORT}" -t "${IMAGE}:${SHORT}")
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            TAGS+=(-t "${IMAGE}:latest")
+          fi
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAGS+=(-t "${IMAGE}:${GITHUB_REF_NAME}" -t "${IMAGE}:${GITHUB_REF_NAME#v}")
+          fi
+          docker buildx build --push --provenance=false --sbom=false \
+            --target prod \
+            --cache-from type=registry,ref="${IMAGE}:buildcache" \
+            --cache-to type=registry,ref="${IMAGE}:buildcache,mode=max,ignore-error=true" \
+            "${TAGS[@]}" \
+            -f backend/Dockerfile ./backend
 
   frontend:
     needs: changes
@@ -68,20 +84,36 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Extract short SHA
         id: sha
         run: echo "short=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
 
+      - name: Log in to GHCR
+        run: printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and push frontend
-        uses: StavBenSimchon/github-actions/.github/actions/build-push-docker@b87363466eef181db990b8bc27db1759a006d894 # v0.1.0-4-gb873634
-        with:
-          token: ${{ github.token }}
-          image-name: home-app/frontend
-          dockerfile: frontend/Dockerfile
-          context: frontend
-          target: prod
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/stavbensimchon/home-app/frontend"
+          SHORT="${{ steps.sha.outputs.short }}"
           # bare short SHA stays as a tag for home-infra values compatibility
-          extra-tags: ${{ steps.sha.outputs.short }}
+          TAGS=(-t "${IMAGE}:sha-${SHORT}" -t "${IMAGE}:${SHORT}")
+          if [[ "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            TAGS+=(-t "${IMAGE}:latest")
+          fi
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAGS+=(-t "${IMAGE}:${GITHUB_REF_NAME}" -t "${IMAGE}:${GITHUB_REF_NAME#v}")
+          fi
+          docker buildx build --push --provenance=false --sbom=false \
+            --target prod \
+            --cache-from type=registry,ref="${IMAGE}:buildcache" \
+            --cache-to type=registry,ref="${IMAGE}:buildcache,mode=max,ignore-error=true" \
+            "${TAGS[@]}" \
+            -f frontend/Dockerfile ./frontend
 
   update:
     needs: [changes, backend, frontend]

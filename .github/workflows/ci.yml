@@ -48,6 +48,9 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     services:
       postgres:
         image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
@@ -78,8 +81,15 @@ jobs:
             -e SCRIBD_OUTPUT_DIR=/tmp/home-app-ci-downloads \
             home-app-backend:ci
 
+      - name: Log in to GHCR (for build cache pull)
+        run: printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build production image
-        run: docker buildx build --load --target prod --tag home-app-backend:ci-prod ./backend
+        run: docker buildx build --load --target prod --tag home-app-backend:ci-prod \
+          --cache-from type=registry,ref=ghcr.io/stavbensimchon/home-app/backend:buildcache \
+          ./backend
 
       - name: Smoke test production image
         run: |
@@ -131,6 +141,9 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -147,8 +160,15 @@ jobs:
             home-app-frontend:ci \
             /bin/sh -c 'npm audit --omit=dev --audit-level=high --json > /artifacts/npm-audit.json'
 
+      - name: Log in to GHCR (for build cache pull)
+        run: printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build production image
-        run: docker buildx build --load --target prod --tag home-app-frontend:ci-prod ./frontend
+        run: docker buildx build --load --target prod --tag home-app-frontend:ci-prod \
+          --cache-from type=registry,ref=ghcr.io/stavbensimchon/home-app/frontend:buildcache \
+          ./frontend
 
       - name: Smoke test production image
         run: |
