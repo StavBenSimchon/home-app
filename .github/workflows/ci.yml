@@ -73,13 +73,14 @@ jobs:
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-all-errors --retry-delay 1 \
             http://127.0.0.1:8000/
 
-      - name: Scan production image and generate SBOM
-        uses: StavBenSimchon/github-actions/.github/actions/image-security@eedb7079bcfbda2f9fb0160f2157709b36b2ee8c # PR #7
+      - name: Scan production image for vulnerabilities
+        uses: StavBenSimchon/github-actions/.github/actions/image-security@b87363466eef181db990b8bc27db1759a006d894 # PR #8
         with:
           image: home-app-backend:ci-prod
           artifact-name: backend-security-reports
           baseline-file: .github/security/baselines/backend-trivy.json
           retention-days: 30
+          generate-sbom: "false"
           fail-on-findings: "false" # Baseline evaluation controls new/expired blocking.
 
       - name: Clean up smoke container
@@ -131,13 +132,14 @@ jobs:
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-all-errors --retry-delay 1 \
             http://127.0.0.1:18080/
 
-      - name: Scan production image and generate SBOM
-        uses: StavBenSimchon/github-actions/.github/actions/image-security@eedb7079bcfbda2f9fb0160f2157709b36b2ee8c # PR #7
+      - name: Scan production image for vulnerabilities
+        uses: StavBenSimchon/github-actions/.github/actions/image-security@b87363466eef181db990b8bc27db1759a006d894 # PR #8
         with:
           image: home-app-frontend:ci-prod
           artifact-name: frontend-security-reports
           baseline-file: .github/security/baselines/frontend-trivy.json
           retention-days: 30
+          generate-sbom: "false"
           fail-on-findings: "false" # Baseline evaluation controls new/expired blocking.
 
       - name: Upload npm audit report
