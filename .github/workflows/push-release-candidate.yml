@@ -51,59 +51,12 @@ jobs:
           docker buildx build "${common[@]}" --target prod \
             --metadata-file "${RUNNER_TEMP}/frontend-metadata.json" \
             --tag "${registry}/frontend:${TAG}" ./frontend
-          docker buildx build "${common[@]}" \
-            --metadata-file "${RUNNER_TEMP}/ai-mock-metadata.json" \
-            --tag "${registry}/e2e-ai-mock:${TAG}" ./e2e/mock-ai
-          docker buildx build "${common[@]}" \
-            --metadata-file "${RUNNER_TEMP}/runner-metadata.json" \
-            --tag "${registry}/e2e-runner:${TAG}" ./e2e
 
           backend_digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/backend-metadata.json")
           frontend_digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/frontend-metadata.json")
-          ai_mock_digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/ai-mock-metadata.json")
-          runner_digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/runner-metadata.json")
           {
             echo "## Release candidate \`${TAG}\`"
             echo
             echo "- \`${registry}/backend:${TAG}\` — \`${backend_digest}\`"
             echo "- \`${registry}/frontend:${TAG}\` — \`${frontend_digest}\`"
-            echo "- \`${registry}/e2e-ai-mock:${TAG}\` — \`${ai_mock_digest}\`"
-            echo "- \`${registry}/e2e-runner:${TAG}\` — \`${runner_digest}\`"
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-  publish-mock:
-    name: publish-fixed-ai-mock
-    if: ${{ github.event.label.name == 'publish-mock-rc1-fix1' && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-latest
-    env:
-      TAG: rc1-fix1
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Validate disposable tag
-        run: |
-          if [[ ! "${TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "${TAG}" == "latest" ]]; then
-            echo "TAG must be a safe, disposable tag other than latest" >&2
-            exit 2
-          fi
-
-      - name: Log in to GHCR
-        run: printf '%s' "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push fixed AI mock
-        run: |
-          set -euo pipefail
-          image="ghcr.io/stavbensimchon/home-app/e2e-ai-mock:${TAG}"
-          docker buildx build --push --provenance=false --sbom=false \
-            --metadata-file "${RUNNER_TEMP}/ai-mock-metadata.json" \
-            --tag "${image}" ./e2e/mock-ai
-          digest=$(jq -r '.["containerimage.digest"]' "${RUNNER_TEMP}/ai-mock-metadata.json")
-          {
-            echo "## Fixed AI mock \`${TAG}\`"
-            echo
-            echo "- \`${image}\` — \`${digest}\`"
           } >> "${GITHUB_STEP_SUMMARY}"

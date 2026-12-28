@@ -1,5 +1,0 @@
-apiVersion: v1
-kind: !UnsafeCustomTag Ingress
-metadata:
-  name: forbidden-custom-tag
-spec: {}

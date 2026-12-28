@@ -28,7 +28,7 @@ Multi-service "home-app" platform. The fitness module is an **AI coaching app**:
 
 ## Architecture and delivery
 - Canonical cross-repository guidance: [Home Platform Architecture](https://github.com/StavBenSimchon/home-platform-docs/blob/main/ARCHITECTURE.md) and [Delivery Flow](https://github.com/StavBenSimchon/home-platform-docs/blob/main/docs/delivery-flow.md).
-- This repository owns application source, tests, the Helm chart, E2E assets, publishing workflows, and the local `update-home-infra` bot. `home-infra` owns live desired state; `github-actions` owns generic reusable actions.
+- This repository owns application source, tests, the Helm chart, publishing workflows, and the local `update-home-infra` bot. `home-infra` owns live desired state; `github-actions` owns generic reusable actions.
 - Normal flow: PR CI → human merge to `main` → publish changed images/chart to GHCR → bot opens a `home-infra` PR → offline validation → human GitOps merge → Argo CD pulls and reconciles.
 - Dependabot opens weekly dependency PRs; it does not auto-merge or deploy. The GitOps bot creates a new unique branch/PR per run and no-ops when intended files have no diff; it does not update older PRs.
 
@@ -39,11 +39,10 @@ Multi-service "home-app" platform. The fitness module is an **AI coaching app**:
 - Merging the validated `home-infra` PR is the production approval. Consolidate compatible latest candidates and avoid intermediate backend downgrades.
 - Previews must be private and disposable, use synthetic secrets, expose no public ingress, and always be cleaned up.
 - When creating or modifying privileged workflow references, pin reusable actions to a full commit SHA with a version comment. Do not copy legacy mutable `@main` references.
-- Keep application-specific AI/E2E logic local and generic reusable logic in `github-actions`.
+- Keep application-specific logic local and generic reusable logic in `github-actions`.
 - Update `home-platform-docs` when changing delivery triggers, approval boundaries, infrastructure expectations, or rollback behavior.
 
-## Security baselines and artifact retention
-- Follow `.github/security/README.md`. Baselines require stable fingerprints, owner, reason, issue/PR, and inclusive expiry; block only new or expired HIGH/CRITICAL findings and fail closed on malformed input/infrastructure errors.
-- Remove baseline entries as remediation lands; never broadly ignore findings or automatically extend expiry. Keep security evidence artifacts for 30 days.
-- Keep `generate-sbom: "false"` in both image scans unless explicitly changed. Trivy blocks CI for new/expired HIGH/CRITICAL findings; it does not directly gate the separate publishing workflows.
+## Security and artifact retention
+- Keep Trivy and npm audit scanning strict; HIGH/CRITICAL findings block CI. Keep security evidence artifacts for 30 days.
+- Keep `generate-sbom: "false"` in both image scans unless explicitly changed. Trivy does not directly gate the separate publishing workflows.
 - Automatic GHCR cleanup is disabled by `home-app` PR **#30** and `github-actions` PR **#7**. Do not re-enable deletion or use the action manually; verify and retain rollback artifacts directly until an explicit-allowlist design is approved.

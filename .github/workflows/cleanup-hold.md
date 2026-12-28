@@ -10,6 +10,6 @@ Before any future cleanup is enabled:
 - Prove unknown parents, duplicate digests, validator failures, and mixed readable/unreadable families cannot produce delete calls.
 - Pin the reviewed action to a full commit SHA.
 - Require a dry-run plan and independent human approval for every deletion.
-- Preserve current and previous rollback artifacts, including E2E digest-pinned images.
+- Preserve current and previous rollback artifacts.
 
-Until then, verify rollback artifacts directly in GHCR and retain them manually. Security baselines and notification/E2E preparation are independent of this hold.
+Until then, verify rollback artifacts directly in GHCR and retain them manually.

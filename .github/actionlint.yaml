@@ -1,4 +1,0 @@
-# Custom labels used only by the disabled, externally approved live-E2E template.
-self-hosted-runner:
-  labels:
-    - home-app-e2e
