@@ -43,6 +43,6 @@ Multi-service "home-app" platform. The fitness module is an **AI coaching app**:
 - Update `home-platform-docs` when changing delivery triggers, approval boundaries, infrastructure expectations, or rollback behavior.
 
 ## Security and artifact retention
-- Keep Trivy and npm audit scanning strict; HIGH/CRITICAL findings block CI. Keep security evidence artifacts for 30 days.
+- Keep Trivy and npm audit scanning strict; HIGH/CRITICAL findings block CI. Print Trivy findings to CI logs instead of uploading Trivy artifacts; keep npm audit evidence artifacts for 30 days.
 - Keep `generate-sbom: "false"` in both image scans unless explicitly changed. Trivy does not directly gate the separate publishing workflows.
 - Automatic GHCR cleanup is disabled by `home-app` PR **#30** and `github-actions` PR **#7**. Do not re-enable deletion or use the action manually; verify and retain rollback artifacts directly until an explicit-allowlist design is approved.

@@ -92,13 +92,28 @@ jobs:
             http://127.0.0.1:8000/
 
       - name: Scan production image for vulnerabilities
+        id: backend-trivy
         uses: StavBenSimchon/github-actions/.github/actions/image-security@b87363466eef181db990b8bc27db1759a006d894 # v0.1.0-4-gb873634
         with:
           image: home-app-backend:ci-prod
           artifact-name: backend-security-reports
-          retention-days: 30
+          upload-artifact: "false"
           generate-sbom: "false"
           fail-on-findings: "true"
+
+      - name: Print backend Trivy findings
+        if: always() && steps.backend-trivy.outputs.report-dir != ''
+        shell: bash
+        run: |
+          report="${{ steps.backend-trivy.outputs.report-dir }}/trivy.json"
+          if [[ ! -s "${report}" ]]; then
+            echo "Trivy produced no report; see the scan step for the infrastructure error."
+            exit 0
+          fi
+          echo "VULNERABILITIES: TARGET | SEVERITY | CVE | PACKAGE | INSTALLED | FIXED | TITLE"
+          jq -r '.Results[]? as $result | $result.Vulnerabilities[]? | [$result.Target, .Severity, .VulnerabilityID, .PkgName, .InstalledVersion, .FixedVersion, .Title] | map(tostring) | join(" | ")' "${report}"
+          echo "SECRETS: TARGET | SEVERITY | RULE | CATEGORY | LINES"
+          jq -r '.Results[]? as $result | $result.Secrets[]? | [$result.Target, .Severity, .RuleID, .Category, "\(.StartLine)-\(.EndLine)"] | map(tostring) | join(" | ")' "${report}"
 
       - name: Clean up smoke container
         if: always()
@@ -140,13 +155,28 @@ jobs:
             http://127.0.0.1:18080/
 
       - name: Scan production image for vulnerabilities
+        id: frontend-trivy
         uses: StavBenSimchon/github-actions/.github/actions/image-security@b87363466eef181db990b8bc27db1759a006d894 # v0.1.0-4-gb873634
         with:
           image: home-app-frontend:ci-prod
           artifact-name: frontend-security-reports
-          retention-days: 30
+          upload-artifact: "false"
           generate-sbom: "false"
           fail-on-findings: "true"
+
+      - name: Print frontend Trivy findings
+        if: always() && steps.frontend-trivy.outputs.report-dir != ''
+        shell: bash
+        run: |
+          report="${{ steps.frontend-trivy.outputs.report-dir }}/trivy.json"
+          if [[ ! -s "${report}" ]]; then
+            echo "Trivy produced no report; see the scan step for the infrastructure error."
+            exit 0
+          fi
+          echo "VULNERABILITIES: TARGET | SEVERITY | CVE | PACKAGE | INSTALLED | FIXED | TITLE"
+          jq -r '.Results[]? as $result | $result.Vulnerabilities[]? | [$result.Target, .Severity, .VulnerabilityID, .PkgName, .InstalledVersion, .FixedVersion, .Title] | map(tostring) | join(" | ")' "${report}"
+          echo "SECRETS: TARGET | SEVERITY | RULE | CATEGORY | LINES"
+          jq -r '.Results[]? as $result | $result.Secrets[]? | [$result.Target, .Severity, .RuleID, .Category, "\(.StartLine)-\(.EndLine)"] | map(tostring) | join(" | ")' "${report}"
 
       - name: Upload npm audit report
         if: always()
