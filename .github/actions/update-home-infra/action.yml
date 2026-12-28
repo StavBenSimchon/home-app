@@ -1,5 +1,5 @@
 name: Update Home Infra
-description: Update home-infra on a unique branch and open a GitOps pull request
+description: Commit home-infra GitOps updates and push them directly to the base branch
 
 inputs:
   app-name:
@@ -20,34 +20,22 @@ inputs:
     description: Frontend image short SHA (leave empty to skip)
   token:
     required: true
-    description: Token with contents:write and pull-requests:write on home-infra (typically a GitHub App installation token)
+    description: Token with contents:write on home-infra (typically a GitHub App installation token)
   base-branch:
     required: false
     default: "main"
-    description: Branch in home-infra to check out and use as the pull request base
+    description: Branch in home-infra to check out and push directly
   target-repository:
     required: false
     default: "StavBenSimchon/home-infra"
     description: GitHub repository to update, in owner/name form
-  branch-prefix:
-    required: false
-    default: "automation"
-    description: Safe prefix for the generated automation branch
-  validation-url:
-    required: false
-    default: ""
-    description: Optional link to validation evidence to include in the pull request
-  draft:
-    required: false
-    default: "false"
-    description: Open the pull request as a draft (true or false)
 
 outputs:
-  pr-url:
-    description: URL of the created pull request (empty when no change was needed)
-    value: ${{ steps.update.outputs.pr-url }}
+  commit-sha:
+    description: Commit pushed to the base branch (empty when no change was needed)
+    value: ${{ steps.update.outputs.commit-sha }}
   branch:
-    description: Pushed automation branch (empty when no change was needed)
+    description: Base branch that received the push (empty when no change was needed)
     value: ${{ steps.update.outputs.branch }}
 
 runs:
@@ -59,9 +47,6 @@ runs:
         APP_NAME: ${{ inputs.app-name }}
         BASE_BRANCH: ${{ inputs.base-branch }}
         TARGET_REPOSITORY: ${{ inputs.target-repository }}
-        BRANCH_PREFIX: ${{ inputs.branch-prefix }}
-        VALIDATION_URL: ${{ inputs.validation-url }}
-        DRAFT: ${{ inputs.draft }}
       run: bash "${{ github.action_path }}/action.sh" --validate-only
 
     - name: Checkout home-infra
@@ -74,7 +59,7 @@ runs:
         path: home-infra
         persist-credentials: false
 
-    - name: Update branch and open pull request
+    - name: Commit and push base branch
       id: update
       if: ${{ inputs.chart-version != '' || inputs.backend-tag != '' || inputs.frontend-tag != '' }}
       shell: bash
@@ -86,7 +71,4 @@ runs:
         HOME_INFRA_TOKEN: ${{ inputs.token }}
         BASE_BRANCH: ${{ inputs.base-branch }}
         TARGET_REPOSITORY: ${{ inputs.target-repository }}
-        BRANCH_PREFIX: ${{ inputs.branch-prefix }}
-        VALIDATION_URL: ${{ inputs.validation-url }}
-        DRAFT: ${{ inputs.draft }}
       run: bash "${{ github.action_path }}/action.sh"

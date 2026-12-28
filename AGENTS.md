@@ -29,14 +29,14 @@ Multi-service "home-app" platform. The fitness module is an **AI coaching app**:
 ## Architecture and delivery
 - Canonical cross-repository guidance: [Home Platform Architecture](https://github.com/StavBenSimchon/home-platform-docs/blob/main/ARCHITECTURE.md) and [Delivery Flow](https://github.com/StavBenSimchon/home-platform-docs/blob/main/docs/delivery-flow.md).
 - This repository owns application source, tests, the Helm chart, publishing workflows, and the local `update-home-infra` bot. `home-infra` owns live desired state; `github-actions` owns generic reusable actions.
-- Normal flow: PR CI → human merge to `main` → publish changed images/chart to GHCR → bot opens a `home-infra` PR → offline validation → human GitOps merge → Argo CD pulls and reconciles.
-- Dependabot opens weekly dependency PRs; it does not auto-merge or deploy. The GitOps bot creates a new unique branch/PR per run and no-ops when intended files have no diff; it does not update older PRs.
+- Normal flow: PR CI → human merge to `main` → publish changed images/chart to GHCR → bot commits the tag update and pushes directly to `home-infra/main` → Argo CD pulls and reconciles.
+- Dependabot opens weekly dependency PRs; it does not auto-merge or deploy. The GitOps bot pushes directly to the base branch without creating a PR and no-ops when intended files have no diff.
 
 ## Delivery safety
 - Never put production cluster credentials in PR CI or deploy directly from application PR workflows.
 - Use disposable candidate tags other than `latest` for images built by the candidate workflow, record image digests, and digest-pin any third-party image that uses a mutable tag such as `latest`. Test the exact chart, images, values, and relevant migrations before production approval.
 - Chart version changes are explicit in `helm/Chart.yaml`; keep locked chart dependencies consistent.
-- Merging the validated `home-infra` PR is the production approval. Consolidate compatible latest candidates and avoid intermediate backend downgrades.
+- Merging the application change into `home-app/main` is the production approval for publication and the direct GitOps push; manual/tag publishing is explicit operator approval. Never force-push `home-infra`; avoid intermediate backend downgrades and rerun rejected non-fast-forward updates from the latest `main`.
 - Previews must be private and disposable, use synthetic secrets, expose no public ingress, and always be cleaned up.
 - When creating or modifying privileged workflow references, pin reusable actions to a full commit SHA with a version comment. Do not copy legacy mutable `@main` references.
 - Keep application-specific logic local and generic reusable logic in `github-actions`.

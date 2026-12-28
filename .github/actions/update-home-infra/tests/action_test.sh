@@ -29,11 +29,10 @@ new_case() {
   WORKSPACE="$CASE_DIR/workspace"
   REPO="$WORKSPACE/home-infra"
   MOCK_BIN="$CASE_DIR/bin"
-  MOCK_GH_DIR="$CASE_DIR/gh"
   OUTPUT="$CASE_DIR/github-output"
   ACTION_LOG="$CASE_DIR/action.log"
   mkdir -p "$CASE_DIR/seed/environments/live/applications" \
-    "$CASE_DIR/seed/environments/live/values" "$WORKSPACE" "$MOCK_BIN" "$MOCK_GH_DIR"
+    "$CASE_DIR/seed/environments/live/values" "$WORKSPACE" "$MOCK_BIN"
 
   cat >"$CASE_DIR/seed/environments/live/applications/home-app.yaml" <<'EOF'
 spec:
@@ -96,43 +95,23 @@ case "$expression" in
 esac
 EOF
 
+  # Any attempted GitHub CLI/PR call fails the test and leaves evidence.
   cat >"$MOCK_BIN/gh" <<'EOF'
 #!/usr/bin/env bash
-set -euo pipefail
-[[ "${GH_TOKEN:-}" == "test-token" ]] || exit 3
-[[ "${1:-}" == "pr" && "${2:-}" == "create" ]] || exit 2
-shift 2
-while (( $# )); do
-  case "$1" in
-    --repo|--base|--head|--title|--body)
-      printf '%s' "$2" >"$MOCK_GH_DIR/${1#--}"
-      shift 2
-      ;;
-    --draft)
-      : >"$MOCK_GH_DIR/draft"
-      shift
-      ;;
-    *) exit 2 ;;
-  esac
-done
-printf 'https://github.com/StavBenSimchon/home-infra/pull/42\n'
+printf 'unexpected gh call: %s\n' "$*" >>"$MOCK_GH_LOG"
+exit 99
 EOF
   chmod +x "$MOCK_BIN/yq" "$MOCK_BIN/gh"
 }
 
 run_action() {
-  local chart=$1 backend=$2 frontend=$3 run_id=$4 attempt=$5 draft=${6:-false}
-  local validation=${7:-}
+  local chart=$1 backend=$2 frontend=$3
   if ! (
     cd "$WORKSPACE"
     env \
       PATH="$MOCK_BIN:$PATH" \
       GITHUB_WORKSPACE="$WORKSPACE" \
       GITHUB_OUTPUT="$OUTPUT" \
-      GITHUB_RUN_ID="$run_id" \
-      GITHUB_RUN_ATTEMPT="$attempt" \
-      GITHUB_REPOSITORY="StavBenSimchon/home-app" \
-      GITHUB_SERVER_URL="https://github.com" \
       APP_NAME="${TEST_APP_NAME:-home-app}" \
       CHART_VERSION="$chart" \
       BACKEND_TAG="$backend" \
@@ -140,10 +119,7 @@ run_action() {
       HOME_INFRA_TOKEN="test-token" \
       BASE_BRANCH="${TEST_BASE_BRANCH:-main}" \
       TARGET_REPOSITORY="StavBenSimchon/home-infra" \
-      BRANCH_PREFIX="${TEST_BRANCH_PREFIX:-automation}" \
-      VALIDATION_URL="$validation" \
-      DRAFT="$draft" \
-      MOCK_GH_DIR="$MOCK_GH_DIR" \
+      MOCK_GH_LOG="$CASE_DIR/gh-calls" \
       MOCK_YQ_LOG="$CASE_DIR/yq-files" \
       bash "$ACTION_SH"
   ) >"$ACTION_LOG" 2>&1; then
@@ -153,10 +129,10 @@ run_action() {
   if grep -Fq 'test-token' "$ACTION_LOG"; then
     fail "action output exposed the token"
   fi
+  [[ ! -e "$CASE_DIR/gh-calls" ]] || fail "action attempted to create a PR"
 }
 
-assert_no_pr() {
-  [[ ! -e "$MOCK_GH_DIR/head" ]] || fail "gh was called unexpectedly"
+assert_no_update() {
   [[ ! -s "$OUTPUT" ]] || fail "outputs were written unexpectedly"
   assert_eq "$MAIN_BEFORE" "$(git -C "$REMOTE" rev-parse refs/heads/main)" "main moved"
   assert_eq "1" "$(git -C "$REMOTE" for-each-ref --format='%(refname)' refs/heads | wc -l | tr -d ' ')" "unexpected remote branch count"
@@ -164,8 +140,8 @@ assert_no_pr() {
 
 test_no_inputs() {
   new_case no-inputs
-  run_action "" "" "" 100 1
-  assert_no_pr
+  run_action "" "" ""
+  assert_no_update
   [[ ! -e "$CASE_DIR/yq-files" ]] || fail "yq was called without update inputs"
   printf 'PASS: no inputs is a no-op\n'
 }
@@ -173,27 +149,26 @@ test_no_inputs() {
 test_no_diff() {
   new_case no-diff
   printf 'unrelated local edit\n' >>"$REPO/unrelated.txt"
-  run_action "1.0.0" "old-backend" "old-frontend" 101 1
-  assert_no_pr
+  run_action "1.0.0" "old-backend" "old-frontend"
+  assert_no_update
   assert_eq "main" "$(git -C "$REPO" branch --show-current)" "no-diff created a local branch"
   printf 'PASS: no intended diff is a no-op\n'
 }
 
-test_intended_files_and_unique_branch() {
-  new_case intended-files
+test_direct_main_push_and_intended_files() {
+  new_case direct-main-push
   printf 'must not be committed\n' >>"$REPO/unrelated.txt"
   printf 'also unstaged\n' >>"$REPO/environments/live/applications/other-app.yaml"
   git -C "$REPO" add unrelated.txt
-  run_action "2.3.4" "new-backend" "new-frontend" 123 2
+  run_action "2.3.4" "new-backend" "new-frontend"
 
-  local branch="automation/home-app-123-2"
-  assert_eq "$branch" "$(git -C "$REPO" branch --show-current)" "wrong local branch"
-  assert_eq "$MAIN_BEFORE" "$(git -C "$REMOTE" rev-parse refs/heads/main)" "action pushed main"
-  git -C "$REMOTE" show-ref --verify --quiet "refs/heads/$branch" \
-    || fail "unique remote branch was not pushed"
-  assert_eq "$branch" "$(cat "$MOCK_GH_DIR/head")" "PR head differs from pushed branch"
+  local commit_sha changed
+  commit_sha=$(git -C "$REPO" rev-parse HEAD)
+  assert_eq "main" "$(git -C "$REPO" branch --show-current)" "action created a local branch"
+  assert_eq "$commit_sha" "$(git -C "$REMOTE" rev-parse refs/heads/main)" "main does not contain the update commit"
+  [[ "$commit_sha" != "$MAIN_BEFORE" ]] || fail "main did not advance"
+  assert_eq "1" "$(git -C "$REMOTE" for-each-ref --format='%(refname)' refs/heads | wc -l | tr -d ' ')" "action pushed an automation branch"
 
-  local changed
   changed=$(git -C "$REPO" diff-tree --no-commit-id --name-only -r HEAD | sort)
   assert_eq $'environments/live/applications/home-app.yaml\nenvironments/live/values/home-app-values.yaml' "$changed" "commit contains unintended files"
   assert_eq "original" "$(git -C "$REPO" show HEAD:unrelated.txt | tail -n 1)" "pre-staged unrelated file was committed"
@@ -202,77 +177,54 @@ test_intended_files_and_unique_branch() {
   if grep -Fq 'other-app' "$CASE_DIR/yq-files"; then
     fail "an unrelated Application or values file was updated"
   fi
-  printf 'PASS: only intended files are committed and only a unique branch is pushed\n'
+  assert_contains "$OUTPUT" "commit-sha=$commit_sha"
+  assert_contains "$OUTPUT" "branch=main"
+  assert_contains "$ACTION_LOG" "Argo CD can reconcile the update"
+  printf 'PASS: only intended files are committed and pushed directly to main without a PR\n'
 }
 
-test_pr_arguments_body_and_outputs() {
-  new_case pr-details
-  run_action "2.3.4" "abc123" "def456" 456 3 false "https://ci.example.com/validation/456"
+test_non_fast_forward_is_rejected() {
+  new_case non-fast-forward
+  git clone -q "$REMOTE" "$CASE_DIR/concurrent"
+  git -C "$CASE_DIR/concurrent" config user.name Concurrent
+  git -C "$CASE_DIR/concurrent" config user.email concurrent@example.com
+  printf 'concurrent update\n' >>"$CASE_DIR/concurrent/unrelated.txt"
+  git -C "$CASE_DIR/concurrent" add unrelated.txt
+  git -C "$CASE_DIR/concurrent" commit -q -m concurrent
+  git -C "$CASE_DIR/concurrent" push -q origin main
+  local concurrent_sha
+  concurrent_sha=$(git -C "$CASE_DIR/concurrent" rev-parse HEAD)
 
-  assert_eq "StavBenSimchon/home-infra" "$(cat "$MOCK_GH_DIR/repo")" "wrong PR repository"
-  assert_eq "main" "$(cat "$MOCK_GH_DIR/base")" "wrong PR base"
-  assert_eq "automation/home-app-456-3" "$(cat "$MOCK_GH_DIR/head")" "wrong PR head"
-  assert_contains "$MOCK_GH_DIR/title" "home-app"
-  assert_contains "$MOCK_GH_DIR/title" "2.3.4"
-  assert_contains "$MOCK_GH_DIR/title" "abc123"
-  assert_contains "$MOCK_GH_DIR/title" "def456"
-  assert_contains "$MOCK_GH_DIR/body" "**Application:** \`home-app\`"
-  assert_contains "$MOCK_GH_DIR/body" "**Chart version:** \`2.3.4\`"
-  assert_contains "$MOCK_GH_DIR/body" "**Backend image tag:** \`abc123\`"
-  assert_contains "$MOCK_GH_DIR/body" "**Frontend image tag:** \`def456\`"
-  assert_contains "$MOCK_GH_DIR/body" "https://github.com/StavBenSimchon/home-app/actions/runs/456"
-  assert_contains "$MOCK_GH_DIR/body" "https://ci.example.com/validation/456"
-  assert_contains "$MOCK_GH_DIR/body" "Merging this pull request authorizes Argo CD deployment."
-  [[ ! -e "$MOCK_GH_DIR/draft" ]] || fail "non-draft PR was created as draft"
-  assert_contains "$OUTPUT" "pr-url=https://github.com/StavBenSimchon/home-infra/pull/42"
-  assert_contains "$OUTPUT" "branch=automation/home-app-456-3"
-  printf 'PASS: PR arguments, body, outputs, and token use are correct\n'
-}
-
-test_draft_and_attempt_uniqueness() {
-  new_case draft-one
-  run_action "2.0.0" "" "" 789 1 true
-  assert_eq "automation/home-app-789-1" "$(cat "$MOCK_GH_DIR/head")" "wrong first attempt branch"
-  [[ -e "$MOCK_GH_DIR/draft" ]] || fail "draft input did not pass --draft"
-  first_branch_tip=$(git -C "$REMOTE" rev-parse refs/heads/automation/home-app-789-1)
-
-  # A fresh checkout and a new attempt must produce a different remote branch.
-  rm -rf "$REPO"
-  git clone -q "$REMOTE" "$REPO"
-  : >"$OUTPUT"
-  rm -f "${MOCK_GH_DIR:?}"/*
-  run_action "2.0.1" "" "" 789 2 true
-  assert_eq "automation/home-app-789-2" "$(cat "$MOCK_GH_DIR/head")" "run attempt was not included in branch"
-  git -C "$REMOTE" show-ref --verify --quiet refs/heads/automation/home-app-789-1 \
-    || fail "first attempt branch disappeared"
-  assert_eq "$first_branch_tip" "$(git -C "$REMOTE" rev-parse refs/heads/automation/home-app-789-1)" "first branch was overwritten"
-  assert_eq "$MAIN_BEFORE" "$(git -C "$REMOTE" rev-parse refs/heads/main)" "main moved during draft updates"
-  printf 'PASS: draft mode and run-attempt branch uniqueness work\n'
+  if run_action "2.0.0" "" ""; then
+    fail "stale checkout overwrote a concurrent main update"
+  fi
+  assert_eq "$concurrent_sha" "$(git -C "$REMOTE" rev-parse refs/heads/main)" "non-fast-forward push changed main"
+  assert_eq "1" "$(git -C "$REMOTE" for-each-ref --format='%(refname)' refs/heads | wc -l | tr -d ' ')" "failed push created a remote branch"
+  printf 'PASS: concurrent main updates are rejected without force-pushing\n'
 }
 
 test_unsafe_inputs() {
   new_case unsafe-app
   TEST_APP_NAME="../home-app"
-  if run_action "2.0.0" "" "" 1 1; then
+  if run_action "2.0.0" "" ""; then
     fail "unsafe app-name was accepted"
   fi
-  assert_no_pr
+  assert_no_update
   unset TEST_APP_NAME
 
   new_case unsafe-branch
-  TEST_BRANCH_PREFIX="automation..unsafe"
-  if run_action "2.0.0" "" "" 1 1; then
-    fail "unsafe branch-prefix was accepted"
+  TEST_BASE_BRANCH="main..unsafe"
+  if run_action "2.0.0" "" ""; then
+    fail "unsafe base-branch was accepted"
   fi
-  assert_no_pr
-  unset TEST_BRANCH_PREFIX
-  printf 'PASS: unsafe app and branch inputs are rejected\n'
+  assert_no_update
+  unset TEST_BASE_BRANCH
+  printf 'PASS: unsafe app and base-branch inputs are rejected\n'
 }
 
 test_no_inputs
 test_no_diff
-test_intended_files_and_unique_branch
-test_pr_arguments_body_and_outputs
-test_draft_and_attempt_uniqueness
+test_direct_main_push_and_intended_files
+test_non_fast_forward_is_rejected
 test_unsafe_inputs
 printf 'All update-home-infra action tests passed.\n'

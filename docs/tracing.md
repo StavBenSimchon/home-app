@@ -98,8 +98,9 @@ For OTLP/HTTP instead, set `protocol: http/protobuf` and
 Do not add HTTP header-capture environment variables.
 
 Enablement depends on home-infra PR #40 and follows the normal delivery boundary:
-application PR review/merge, image and chart publication, `update-home-infra`
-PR, offline validation, human GitOps merge, then Argo CD reconciliation. This PR
-does not edit home-infra, deploy, or approve production enablement. Live OTLP
+application PR review/merge, image and chart publication, a direct
+`update-home-infra` commit and push to `home-infra/main`, then Argo CD
+reconciliation. This PR does not edit home-infra, deploy, or approve production
+enablement. Live OTLP
 ingestion, trace continuity, sampling behavior, dashboards, and rollback must be
 verified separately before claiming end-to-end tracing.
