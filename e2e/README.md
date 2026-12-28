@@ -104,7 +104,7 @@ images are in `.github/workflows/ci.yml` and `e2e-static.yml`:
 - `CI / automation-scripts`: existing `update-home-infra` action tests, ShellCheck,
   and actionlint for the changed workflows and their inline scripts.
 - `CI / helm`: chart lint/render with a synthetic nonempty `backendTimeout`, then
-  strict kubeconform validation including the vendored ProxySettingsPolicy schema.
+  strict kubeconform validation using pinned remote Kubernetes and CRD schemas.
 - `E2E Static Validation / live-script-mocks`: all mocked `run-live.sh` safety
   tests.
 - `E2E Static Validation / e2e-helm`: route rendering and private-preview fixtures.
