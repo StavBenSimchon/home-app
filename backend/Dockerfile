@@ -1,27 +1,31 @@
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS base
+FROM debian:forky-slim@sha256:bb5ddb306e3f22778718ecf5a431d5238d01301ff307429a3f0ca9f3fbd0015c AS base
 
-# --- apt: tools + Chrome runtime libs + fonts (Scribd downloader tab) ---
+# --- apt: Python 3.15 + tools + Chrome runtime libs + fonts (Scribd downloader tab) ---
 RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3.15 \
+        python3.15-venv \
+        libc6 \
+        libc-bin \
+        zlib1g \
         ca-certificates \
         curl \
         unzip \
         fonts-liberation \
         fonts-noto-color-emoji \
-        libasound2 \
-        libatk-bridge2.0-0 \
-        libatk1.0-0 \
-        libatspi2.0-0 \
+        libasound2t64 \
+        libatk-bridge2.0-0t64 \
+        libatk1.0-0t64 \
+        libatspi2.0-0t64 \
         libcairo2 \
-        libcups2 \
+        libcups2t64 \
         libdbus-1-3 \
         libdrm2 \
         libgbm1 \
-        libglib2.0-0 \
-        libgtk-3-0 \
+        libglib2.0-0t64 \
+        libgtk-3-0t64 \
         libnspr4 \
         libnss3 \
         libpango-1.0-0 \
-        libu2f-udev \
         libvulkan1 \
         libx11-6 \
         libxcb1 \
@@ -51,7 +55,8 @@ ENV CHROME_BIN=/opt/chrome-linux64/chrome \
     CHROMEDRIVER_PATH=/opt/chromedriver-linux64/chromedriver \
     SCRIBD_HEADLESS=1 \
     SCRIBD_OUTPUT_DIR=/downloads \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    UV_PYTHON=/usr/bin/python3.15
 
 WORKDIR /app
 
