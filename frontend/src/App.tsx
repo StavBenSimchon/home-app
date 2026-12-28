@@ -1,3 +1,4 @@
+// Live CD verification: no runtime behavior change.
 import { Routes, Route } from "react-router-dom";
 import Dashboard from "./components/Dashboard";
 import Fitness from "./components/fitness/Fitness";
