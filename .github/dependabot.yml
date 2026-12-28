@@ -5,12 +5,24 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Resolve backend packages and uv.lock together.
+    groups:
+      backend-dependencies:
+        applies-to: "version-updates"
+        patterns:
+          - "*"
 
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Resolve peer-dependent frontend tooling together.
+    groups:
+      frontend-dependencies:
+        applies-to: "version-updates"
+        patterns:
+          - "*"
 
   - package-ecosystem: "docker"
     directory: "/backend"
@@ -29,3 +41,9 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # Review workflow action upgrades as one changeset.
+    groups:
+      workflow-actions:
+        applies-to: "version-updates"
+        patterns:
+          - "*"
