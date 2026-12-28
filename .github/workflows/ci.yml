@@ -107,8 +107,13 @@ jobs:
         run: |
           report="${{ steps.backend-trivy.outputs.report-dir }}/trivy.json"
           if [[ ! -s "${report}" ]]; then
-            echo "Trivy produced no report; see the scan step for the infrastructure error."
+            echo "::error title=Trivy scan infrastructure error::Trivy produced no report; see the scan step logs."
             exit 0
+          fi
+          vulnerability_count=$(jq '[.Results[]?.Vulnerabilities[]?] | length' "${report}")
+          secret_count=$(jq '[.Results[]?.Secrets[]?] | length' "${report}")
+          if (( vulnerability_count > 0 || secret_count > 0 )); then
+            echo "::error title=Trivy scan failed::${vulnerability_count} vulnerability and ${secret_count} secret findings. See the Print backend Trivy findings log for CVE, package, and fixed-version details."
           fi
           echo "VULNERABILITIES: TARGET | SEVERITY | CVE | PACKAGE | INSTALLED | FIXED | TITLE"
           jq -r '.Results[]? as $result | $result.Vulnerabilities[]? | [$result.Target, .Severity, .VulnerabilityID, .PkgName, .InstalledVersion, .FixedVersion, .Title] | map(tostring) | join(" | ")' "${report}"
@@ -170,8 +175,13 @@ jobs:
         run: |
           report="${{ steps.frontend-trivy.outputs.report-dir }}/trivy.json"
           if [[ ! -s "${report}" ]]; then
-            echo "Trivy produced no report; see the scan step for the infrastructure error."
+            echo "::error title=Trivy scan infrastructure error::Trivy produced no report; see the scan step logs."
             exit 0
+          fi
+          vulnerability_count=$(jq '[.Results[]?.Vulnerabilities[]?] | length' "${report}")
+          secret_count=$(jq '[.Results[]?.Secrets[]?] | length' "${report}")
+          if (( vulnerability_count > 0 || secret_count > 0 )); then
+            echo "::error title=Trivy scan failed::${vulnerability_count} vulnerability and ${secret_count} secret findings. See the Print frontend Trivy findings log for CVE, package, and fixed-version details."
           fi
           echo "VULNERABILITIES: TARGET | SEVERITY | CVE | PACKAGE | INSTALLED | FIXED | TITLE"
           jq -r '.Results[]? as $result | $result.Vulnerabilities[]? | [$result.Target, .Severity, .VulnerabilityID, .PkgName, .InstalledVersion, .FixedVersion, .Title] | map(tostring) | join(" | ")' "${report}"
