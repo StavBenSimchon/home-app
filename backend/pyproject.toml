@@ -3,7 +3,7 @@ name = "home-app-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi==0.168.4",
+    "fastapi==0.168.5",
     "uvicorn[standard]==0.58.0",
     "sqlalchemy[asyncio]==2.0.35",
     "asyncpg==0.32.0",
