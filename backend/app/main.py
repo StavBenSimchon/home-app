@@ -1,3 +1,4 @@
+# BuildKit cache verification: no runtime behavior change.
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
