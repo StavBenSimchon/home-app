@@ -7,9 +7,6 @@ BACKEND_TAG="${BACKEND_TAG:-}"
 FRONTEND_TAG="${FRONTEND_TAG:-}"
 BASE_BRANCH="${BASE_BRANCH:-main}"
 TARGET_REPOSITORY="${TARGET_REPOSITORY:-StavBenSimchon/home-infra}"
-BRANCH_PREFIX="${BRANCH_PREFIX:-automation}"
-VALIDATION_URL="${VALIDATION_URL:-}"
-DRAFT="${DRAFT:-false}"
 
 fail() {
   printf 'Error: %s\n' "$1" >&2
@@ -31,20 +28,9 @@ fi
   || fail "target-repository must be in owner/name form"
 [[ "$BASE_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
   || fail "base-branch contains unsafe characters"
-[[ "$BRANCH_PREFIX" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] \
-  || fail "branch-prefix contains unsafe characters"
-[[ "$BRANCH_PREFIX" != *".."* && "$BRANCH_PREFIX" != *"@{"* && "$BRANCH_PREFIX" != *"//"* && "$BRANCH_PREFIX" != */ ]] \
-  || fail "branch-prefix contains an unsafe ref sequence"
-[[ "$DRAFT" == "true" || "$DRAFT" == "false" ]] \
-  || fail "draft must be true or false"
-if [[ -n "$VALIDATION_URL" && ! "$VALIDATION_URL" =~ ^https?://[^[:space:]]+$ ]]; then
-  fail "validation-url must be an HTTP(S) URL"
-fi
 
 git check-ref-format --branch "$BASE_BRANCH" >/dev/null \
   || fail "base-branch is not a valid Git branch"
-git check-ref-format --branch "${BRANCH_PREFIX}/${APP_NAME}-0-0" >/dev/null \
-  || fail "app-name and branch-prefix do not form a valid Git branch"
 
 if [[ "$validation_only" == "true" ]]; then
   exit 0
@@ -93,19 +79,6 @@ if git diff --quiet HEAD -- "${files[@]}"; then
   exit 0
 fi
 
-run_id="${GITHUB_RUN_ID:-}"
-run_attempt="${GITHUB_RUN_ATTEMPT:-}"
-[[ "$run_id" =~ ^[0-9]+$ ]] || fail "GITHUB_RUN_ID must be numeric"
-[[ "$run_attempt" =~ ^[0-9]+$ ]] || fail "GITHUB_RUN_ATTEMPT must be numeric"
-
-branch="${BRANCH_PREFIX}/${APP_NAME}-${run_id}-${run_attempt}"
-git check-ref-format --branch "$branch" >/dev/null \
-  || fail "generated branch is not a valid Git ref"
-if git show-ref --verify --quiet "refs/heads/$branch"; then
-  fail "local branch already exists: $branch"
-fi
-
-git switch -c "$branch"
 git config user.name "Home App Bot"
 git config user.email "bot@home-app.bubblerock.org"
 git add -- "${files[@]}"
@@ -135,38 +108,16 @@ esac
 EOF
 chmod 700 "$askpass"
 
-# checkout persist-credentials is false; askpass supplies credentials only to
-# this explicit branch push and is removed on exit. The token is never echoed.
+# Checkout persist-credentials is false; askpass supplies credentials only to
+# this explicit, non-forced base-branch push and is removed on exit. A concurrent
+# update therefore rejects instead of overwriting newer GitOps state.
 GIT_ASKPASS="$askpass" GIT_USERNAME="x-access-token" GIT_TERMINAL_PROMPT=0 \
-  git push origin "HEAD:refs/heads/${branch}"
+  git push origin "HEAD:refs/heads/${BASE_BRANCH}"
 rm -rf "$temp_dir"
 trap - EXIT
 
-run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-StavBenSimchon/home-app}/actions/runs/${run_id}"
-title="chore(${APP_NAME}): update GitOps configuration"
-[[ -z "$CHART_VERSION" ]] || title="${title} chart ${CHART_VERSION}"
-[[ -z "$BACKEND_TAG" ]] || title="${title} backend ${BACKEND_TAG}"
-[[ -z "$FRONTEND_TAG" ]] || title="${title} frontend ${FRONTEND_TAG}"
-
-body="## GitOps update"$'\n\n'"- **Application:** \`${APP_NAME}\`"
-[[ -z "$CHART_VERSION" ]] || body="${body}"$'\n'"- **Chart version:** \`${CHART_VERSION}\`"
-[[ -z "$BACKEND_TAG" ]] || body="${body}"$'\n'"- **Backend image tag:** \`${BACKEND_TAG}\`"
-[[ -z "$FRONTEND_TAG" ]] || body="${body}"$'\n'"- **Frontend image tag:** \`${FRONTEND_TAG}\`"
-body="${body}"$'\n'"- **Source workflow run:** ${run_url}"
-[[ -z "$VALIDATION_URL" ]] || body="${body}"$'\n'"- **Validation evidence:** ${VALIDATION_URL}"
-body="${body}"$'\n\n'"Merging this pull request authorizes Argo CD deployment."
-
-gh_args=(
-  pr create
-  --repo "$TARGET_REPOSITORY"
-  --base "$BASE_BRANCH"
-  --head "$branch"
-  --title "$title"
-  --body "$body"
-)
-[[ "$DRAFT" != "true" ]] || gh_args+=(--draft)
-
-pr_url=$(GH_TOKEN="$HOME_INFRA_TOKEN" gh "${gh_args[@]}")
+commit_sha=$(git rev-parse HEAD)
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
-printf 'pr-url=%s\nbranch=%s\n' "$pr_url" "$branch" >>"$GITHUB_OUTPUT"
-printf 'Opened pull request %s from branch %s.\n' "$pr_url" "$branch"
+printf 'commit-sha=%s\nbranch=%s\n' "$commit_sha" "$BASE_BRANCH" >>"$GITHUB_OUTPUT"
+printf 'Pushed %s to %s (%s); Argo CD can reconcile the update.\n' \
+  "$commit_sha" "$TARGET_REPOSITORY" "$BASE_BRANCH"
