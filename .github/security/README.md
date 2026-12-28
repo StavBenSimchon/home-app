@@ -22,6 +22,11 @@ Initial shadow evaluation of the downloaded reports found **0 new and 0 expired*
 - Existing `fail-on-findings` behavior is unchanged for consumers that do not supply a baseline.
 - Security artifacts and comparison reports are retained for 30 days.
 
+## SBOM and publishing scope
+
+- Both `home-app` image scans set `generate-sbom: "false"`: Trivy scanning and baseline evaluation continue, but no SBOM is generated or uploaded. Previously uploaded artifacts are unchanged until their retention expires or they are deleted manually.
+- Trivy evaluation runs in **CI**, not in `publish.yml` or `publish-helm.yml`. New or expired HIGH/CRITICAL findings fail CI and can indirectly prevent a merge when that check is required, but manual/tag publishing has no direct Trivy gate.
+
 ## npm comparison
 
 ```bash

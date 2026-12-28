@@ -45,4 +45,5 @@ Multi-service "home-app" platform. The fitness module is an **AI coaching app**:
 ## Security baselines and artifact retention
 - Follow `.github/security/README.md`. Baselines require stable fingerprints, owner, reason, issue/PR, and inclusive expiry; block only new or expired HIGH/CRITICAL findings and fail closed on malformed input/infrastructure errors.
 - Remove baseline entries as remediation lands; never broadly ignore findings or automatically extend expiry. Keep security evidence artifacts for 30 days.
+- Keep `generate-sbom: "false"` in both image scans unless explicitly changed. Trivy blocks CI for new/expired HIGH/CRITICAL findings; it does not directly gate the separate publishing workflows.
 - Automatic GHCR cleanup is disabled by `home-app` PR **#30** and `github-actions` PR **#7**. Do not re-enable deletion or use the action manually; verify and retain rollback artifacts directly until an explicit-allowlist design is approved.
