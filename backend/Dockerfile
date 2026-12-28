@@ -56,13 +56,20 @@ ENV CHROME_BIN=/opt/chrome-linux64/chrome \
     SCRIBD_HEADLESS=1 \
     SCRIBD_OUTPUT_DIR=/downloads \
     PYTHONUNBUFFERED=1 \
-    UV_PYTHON=/usr/bin/python3.15
+    UV_PYTHON=/usr/bin/python3.15 \
+    OTEL_SDK_DISABLED=true \
+    OTEL_PYTHON_DISTRO=home_app \
+    OTEL_PYTHON_CONFIGURATOR=home_app \
+    OTEL_TRACES_EXPORTER=none \
+    OTEL_METRICS_EXPORTER=none \
+    OTEL_LOGS_EXPORTER=none
 
 WORKDIR /app
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /uvx /bin/
 
 COPY pyproject.toml uv.lock ./
+COPY app ./app
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked
 
 COPY . .
@@ -75,4 +82,4 @@ FROM base AS dev
 CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 FROM base AS prod
-CMD ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "--no-sync", "opentelemetry-instrument", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

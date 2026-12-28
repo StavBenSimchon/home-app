@@ -44,6 +44,19 @@ backend:
     AI_BASE_URL: "https://openrouter.ai/api/v1"
     # -- Kill a stuck Scribd download after this many minutes
     SCRIBD_JOB_TIMEOUT_MINUTES: "30"
+  # -- Opt-in OpenTelemetry tracing. The production image disables the SDK and
+  # all exporters unless enabled is true. Metrics and logs exporters stay off.
+  tracing:
+    enabled: false
+    serviceName: home-app-backend
+    tracesExporter: otlp
+    protocol: grpc
+    endpoint: ""
+    # The collector owns deterministic 10% trace-ID sampling. Always-on local
+    # roots avoid a second incompatible SDK ratio, at the cost of exporting
+    # spans that the collector may subsequently drop. Remote parent decisions
+    # are still honored.
+    sampler: parentbased_always_on
   resources: {}
   #  limits:
   #    cpu: 500m

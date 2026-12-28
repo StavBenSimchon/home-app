@@ -1,3 +1,13 @@
+{{- $tracing := .Values.backend.tracing -}}
+{{- if and $tracing.enabled (not (or (eq $tracing.tracesExporter "otlp") (eq $tracing.tracesExporter "none"))) -}}
+{{- fail "backend.tracing.tracesExporter must be 'otlp' or 'none'" -}}
+{{- end -}}
+{{- if and $tracing.enabled (not (or (eq $tracing.protocol "grpc") (eq $tracing.protocol "http/protobuf"))) -}}
+{{- fail "backend.tracing.protocol must be 'grpc' or 'http/protobuf'" -}}
+{{- end -}}
+{{- if and $tracing.enabled (ne $tracing.sampler "parentbased_always_on") -}}
+{{- fail "backend.tracing.sampler must be parentbased_always_on so the collector owns trace-ID ratio sampling" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -42,6 +52,30 @@ spec:
               value: {{ .Values.backend.persistence.mountPath | quote }}
             - name: SCRIBD_JOB_TIMEOUT_MINUTES
               value: {{ .Values.backend.env.SCRIBD_JOB_TIMEOUT_MINUTES | quote }}
+            - name: OTEL_SDK_DISABLED
+              value: {{ ternary "false" "true" $tracing.enabled | quote }}
+            - name: OTEL_PYTHON_DISTRO
+              value: "home_app"
+            - name: OTEL_PYTHON_CONFIGURATOR
+              value: "home_app"
+            - name: OTEL_TRACES_EXPORTER
+              value: {{ ternary $tracing.tracesExporter "none" $tracing.enabled | quote }}
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            {{- if $tracing.enabled }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ required "backend.tracing.serviceName is required when tracing is enabled" $tracing.serviceName | quote }}
+            {{- if eq $tracing.tracesExporter "otlp" }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: {{ $tracing.protocol | quote }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ required "backend.tracing.endpoint is required for OTLP tracing" $tracing.endpoint | quote }}
+            {{- end }}
+            - name: OTEL_TRACES_SAMPLER
+              value: {{ $tracing.sampler | quote }}
+            {{- end }}
           volumeMounts:
             - name: downloads
               mountPath: {{ .Values.backend.persistence.mountPath | quote }}
