@@ -16,7 +16,7 @@ jobs:
     name: security-baselines
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Test security baseline comparators
         run: |
@@ -45,9 +45,9 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build test image
         run: docker buildx build --load --target test --tag home-app-backend:ci ./backend
@@ -74,7 +74,7 @@ jobs:
             http://127.0.0.1:8000/
 
       - name: Scan production image for vulnerabilities
-        uses: StavBenSimchon/github-actions/.github/actions/image-security@b87363466eef181db990b8bc27db1759a006d894 # PR #8
+        uses: StavBenSimchon/github-actions/.github/actions/image-security@b87363466eef181db990b8bc27db1759a006d894 # v0.1.0-4-gb873634
         with:
           image: home-app-backend:ci-prod
           artifact-name: backend-security-reports
@@ -91,9 +91,9 @@ jobs:
     name: frontend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build and test frontend image
         run: docker buildx build --load --target test --tag home-app-frontend:ci ./frontend
@@ -133,7 +133,7 @@ jobs:
             http://127.0.0.1:18080/
 
       - name: Scan production image for vulnerabilities
-        uses: StavBenSimchon/github-actions/.github/actions/image-security@b87363466eef181db990b8bc27db1759a006d894 # PR #8
+        uses: StavBenSimchon/github-actions/.github/actions/image-security@b87363466eef181db990b8bc27db1759a006d894 # v0.1.0-4-gb873634
         with:
           image: home-app-frontend:ci-prod
           artifact-name: frontend-security-reports
@@ -144,7 +144,7 @@ jobs:
 
       - name: Upload npm audit report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-npm-audit
           path: |
@@ -161,7 +161,7 @@ jobs:
     name: automation-scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Run update-home-infra action tests
         run: |
@@ -195,7 +195,7 @@ jobs:
     name: helm
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Resolve locked chart dependencies
         run: |
@@ -224,7 +224,7 @@ jobs:
 
       - name: Upload rendered chart
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rendered-chart
           path: artifacts/rendered.yaml
